@@ -111,45 +111,30 @@ if (params.has('mode')) {
   post.setMode(params.get('mode'))
 }
 
-// 3) RDR2-style 60s Cinematic Benchmark across ALL 4 Worlds (15s each: Mountain -> Village -> City -> House)
+// 3) RDR2-style 60s Cinematic Benchmark (60s per active world: Mountain, Village, City, or House)
 const BENCHMARK_DURATION = 60
-const BENCHMARK_WORLDS = ['mountain', 'village', 'city', 'house']
 const benchmark = createBenchmark({ defaultDuration: BENCHMARK_DURATION })
-let preBenchWorldId = 'mountain'
 let preBenchMode = 'vista'
-let benchStageIdx = -1
-let skipBenchSample = false
-
-function enterBenchmarkStage(idx) {
-  benchStageIdx = idx
-  const wId = BENCHMARK_WORLDS[idx]
-  selectWorld(wId)
-  cameraCtrl.setMode('cinematic')
-  cameraCtrl.resetCinematic()
-  ui.setActiveWorldUi(wId)
-  ui.setBenchmarkStage(`${idx + 1}/${BENCHMARK_WORLDS.length} ${activeWorld.label}`)
-  skipBenchSample = true // Skip single scene-switch frame so world build doesn't skew Min FPS
-}
 
 function startBenchmark() {
   if (benchmark.isRunning()) return
-  preBenchWorldId = activeWorld.id
   preBenchMode = cameraCtrl.getMode()
+  cameraCtrl.setMode('cinematic')
+  cameraCtrl.resetCinematic()
 
   const fxList = []
   if (rainState.enabled) fxList.push('Rain')
-  if (auroraEnabled.value > 0.5) fxList.push('Aurora')
-  if (fireworksEnabled.value > 0.5) fxList.push('Hanabi')
+  if (activeWorld.id === 'mountain' && auroraEnabled.value > 0.5) fxList.push('Aurora')
+  if (activeWorld.id === 'village' && fireworksEnabled.value > 0.5) fxList.push('Hanabi')
   const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'Fallback'
   const wPx = Math.round(innerWidth * renderer.getPixelRatio())
   const hPx = Math.round(innerHeight * renderer.getPixelRatio())
 
-  ui.setBenchmarkRunning(true, '1/4 Mountain')
-  enterBenchmarkStage(0)
+  ui.setBenchmarkRunning(true, activeWorld.label)
   benchmark.start({
     durationSec: BENCHMARK_DURATION,
     context: {
-      world: 'All 4 Worlds (60s)',
+      world: activeWorld.label,
       backend,
       resolution: `${wPx}×${hPx}`,
       timeLabel: `${formatClock(time.hour)} (${periodName(time.hour)})`,
@@ -157,10 +142,7 @@ function startBenchmark() {
       fxSummary: fxList.length ? `FX: ${fxList.join(' + ')}` : 'Clear Sky',
     },
     onComplete(result) {
-      benchStageIdx = -1
-      selectWorld(preBenchWorldId)
       cameraCtrl.setMode(preBenchMode)
-      ui.setActiveWorldUi(preBenchWorldId)
       ui.showBenchmarkResult(result)
     },
   })
@@ -169,10 +151,7 @@ function startBenchmark() {
 function stopBenchmark() {
   if (!benchmark.isRunning()) return
   benchmark.stop()
-  benchStageIdx = -1
-  selectWorld(preBenchWorldId)
   cameraCtrl.setMode(preBenchMode)
-  ui.setActiveWorldUi(preBenchWorldId)
   ui.setBenchmarkRunning(false)
 }
 
@@ -228,25 +207,10 @@ renderer.setAnimationLoop(() => {
   post.render()
 
   if (benchmark.isRunning()) {
-    if (skipBenchSample) {
-      skipBenchSample = false
-    } else {
-      benchmark.sample(rawDt)
-    }
-    if (benchmark.isRunning()) {
-      const prog = benchmark.getProgress()
-      const stageLen = BENCHMARK_DURATION / BENCHMARK_WORLDS.length
-      const nextStage = Math.min(
-        BENCHMARK_WORLDS.length - 1,
-        Math.floor(prog.elapsed / stageLen),
-      )
-      if (nextStage !== benchStageIdx) {
-        enterBenchmarkStage(nextStage)
-      }
-      if (now - benchHudStamp >= 120) {
-        ui.updateBenchmarkHud(prog)
-        benchHudStamp = now
-      }
+    benchmark.sample(rawDt)
+    if (benchmark.isRunning() && now - benchHudStamp >= 120) {
+      ui.updateBenchmarkHud(benchmark.getProgress())
+      benchHudStamp = now
     }
   }
 
