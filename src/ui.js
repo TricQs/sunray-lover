@@ -23,6 +23,8 @@ export function createUI({
   cameraCtrl,
   post,
   onSelectWorld,
+  onStartBenchmark,
+  onStopBenchmark,
 }) {
   const isTouch =
     window.matchMedia('(pointer: coarse)').matches ||
@@ -43,11 +45,17 @@ export function createUI({
     <a class="credit" href="https://www.youtube.com/@tricq69" target="_blank" rel="noopener noreferrer">By TricQ</a>`
   document.body.append(topLeft)
 
-  // 2) Top-right: Hide UI + Help + FPS readout + Ghost restore button
+  // 2) Top-right: Benchmark + Hide UI + Help + FPS readout + Ghost restore button
   const topRight = document.createElement('div')
   topRight.className = 'top-right'
   topRight.innerHTML = `
     <div class="top-actions">
+      <button id="benchBtn" title="Run 60s Cinematic Benchmark (B)" aria-label="Run 60s Benchmark">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 14l4-4"/>
+          <path d="M3.34 19a10 10 0 1 1 17.32 0"/>
+        </svg>
+      </button>
       <button id="hideUiBtn" title="Hide UI (H)" aria-label="Hide UI">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round">
           <path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12Z"/>
@@ -159,6 +167,7 @@ export function createUI({
         <span><kbd>V</kbd> Vista / Cinematic / Walk</span>
         <span><kbd>G</kbd> Cycle God Ray mode</span>
         <span><kbd>R</kbd> Toggle Rain</span>
+        <span><kbd>B</kbd> Run 60s Benchmark</span>
         <span><kbd>P</kbd> Pause / resume time</span>
         <span><kbd>H</kbd> Hide / show UI</span>
       </div>
@@ -203,10 +212,79 @@ export function createUI({
     </div>`
   document.body.append(touchPad)
 
+  // 5) RDR2-Style Live Benchmark HUD & Final Results Pop-up Modal
+  const benchHud = document.createElement('div')
+  benchHud.className = 'bench-hud'
+  benchHud.hidden = true
+  benchHud.innerHTML = `
+    <div class="bench-hud-top">
+      <div class="bench-title"><span class="bench-rec"></span><strong>CINEMATIC BENCHMARK</strong><span id="benchWorldTag" class="bench-tag">Mountain</span></div>
+      <div class="bench-metrics">
+        <span><small>FPS</small><b id="bmLiveFps">--</b></span>
+        <span><small>AVG</small><b id="bmLiveAvg">--</b></span>
+        <span><small>MIN</small><b id="bmLiveMin">--</b></span>
+        <span><small>MAX</small><b id="bmLiveMax">--</b></span>
+      </div>
+      <div class="bench-right">
+        <span id="bmTimer" class="bench-timer">00:00 / 01:00</span>
+        <button id="benchStopBtn" class="bench-stop-btn" title="Cancel Benchmark (Esc)">Stop</button>
+      </div>
+    </div>
+    <div class="bench-progress-track"><div id="bmProgressFill" class="bench-progress-fill"></div></div>`
+  document.body.append(benchHud)
+
+  const benchModal = document.createElement('div')
+  benchModal.className = 'bench-modal-backdrop'
+  benchModal.hidden = true
+  benchModal.setAttribute('role', 'dialog')
+  benchModal.setAttribute('aria-modal', 'true')
+  benchModal.setAttribute('aria-label', 'Benchmark Results')
+  benchModal.innerHTML = `
+    <div class="bench-modal">
+      <header class="bench-modal-head">
+        <div>
+          <span class="bench-eyebrow">CINEMATIC BENCHMARK COMPLETE</span>
+          <h2 id="bmResTitle">Sunray Lover · Results</h2>
+        </div>
+        <button id="bmCloseX" class="bench-close-x" aria-label="Close">✕</button>
+      </header>
+
+      <div class="bench-hero-stat">
+        <span class="bench-hero-label">AVERAGE FRAME RATE</span>
+        <div class="bench-hero-value"><strong id="bmResAvg">0.0</strong><span>FPS</span></div>
+        <span id="bmResMs" class="bench-hero-sub">0.0 ms avg frame time · 0 frames</span>
+      </div>
+
+      <div class="bench-stat-grid">
+        <div class="bench-stat-card">
+          <span>MIN FPS</span>
+          <strong id="bmResMin">0.0</strong>
+        </div>
+        <div class="bench-stat-card">
+          <span>MAX FPS</span>
+          <strong id="bmResMax">0.0</strong>
+        </div>
+        <div class="bench-stat-card">
+          <span>1% LOW</span>
+          <strong id="bmResLow1">0.0</strong>
+        </div>
+      </div>
+
+      <div id="bmResMeta" class="bench-meta"></div>
+
+      <div class="bench-modal-actions">
+        <button id="bmRerunBtn" class="bench-btn-primary">Run Again (60s)</button>
+        <button id="bmDoneBtn" class="bench-btn-secondary">Close</button>
+      </div>
+    </div>`
+  document.body.append(benchModal)
+
   const q = (id) =>
     dock.querySelector('#' + id) ||
     topRight.querySelector('#' + id) ||
-    touchPad.querySelector('#' + id)
+    touchPad.querySelector('#' + id) ||
+    benchHud.querySelector('#' + id) ||
+    benchModal.querySelector('#' + id)
 
   const popovers = [
     ['rayPanel', 'rayBtn'],
@@ -406,6 +484,89 @@ export function createUI({
   q('hideUiBtn').onclick = () => setUiHidden(true)
   showUiBtn.onclick = () => setUiHidden(false)
 
+  // RDR2-style Benchmark UI state management
+  let benchmarkActive = false
+  function fmtSec(sec) {
+    const s = Math.max(0, Math.floor(sec))
+    const mm = String(Math.floor(s / 60)).padStart(2, '0')
+    const ss = String(s % 60).padStart(2, '0')
+    return `${mm}:${ss}`
+  }
+
+  function setBenchmarkRunning(active, worldLabel = '') {
+    benchmarkActive = Boolean(active)
+    closePopovers()
+    if (benchmarkActive) {
+      benchModal.hidden = true
+      topLeft.hidden = true
+      topRight.hidden = true
+      dock.hidden = true
+      showUiBtn.hidden = true
+      touchPad.hidden = true
+      benchHud.hidden = false
+      q('benchWorldTag').textContent = worldLabel || currentWorld?.label || ''
+      q('bmProgressFill').style.width = '0%'
+    } else {
+      benchHud.hidden = true
+      topLeft.hidden = uiHidden
+      topRight.hidden = uiHidden
+      dock.hidden = uiHidden
+      showUiBtn.hidden = !uiHidden
+      syncCameraUi()
+    }
+  }
+
+  function updateBenchmarkHud(prog) {
+    if (!benchmarkActive || !prog) return
+    q('bmTimer').textContent = `${fmtSec(prog.elapsed)} / ${fmtSec(prog.duration)}`
+    q('bmProgressFill').style.width = `${(prog.ratio * 100).toFixed(1)}%`
+    if (prog.warmingUp) {
+      q('bmLiveFps').textContent = '…'
+      q('bmLiveAvg').textContent = '…'
+      q('bmLiveMin').textContent = '…'
+      q('bmLiveMax').textContent = '…'
+    } else {
+      q('bmLiveFps').textContent = String(prog.fps)
+      q('bmLiveAvg').textContent = prog.avgFps.toFixed(1)
+      q('bmLiveMin').textContent = prog.minFps.toFixed(1)
+      q('bmLiveMax').textContent = prog.maxFps.toFixed(1)
+    }
+  }
+
+  function showBenchmarkResult(res) {
+    setBenchmarkRunning(false)
+    q('bmResAvg').textContent = res.avgFps.toFixed(1)
+    q('bmResMin').textContent = res.minFps.toFixed(1)
+    q('bmResMax').textContent = res.maxFps.toFixed(1)
+    q('bmResLow1').textContent = res.low1Fps.toFixed(1)
+    q('bmResMs').textContent = `${res.avgMs.toFixed(1)} ms avg frame time · ${res.frames.toLocaleString()} frames (${res.duration.toFixed(0)}s)`
+    const m = res.meta || {}
+    q('bmResTitle').textContent = `${m.world || currentWorld?.label || 'World'} · ${m.backend || 'WebGPU'}`
+    const chips = [
+      m.resolution,
+      m.timeLabel,
+      m.rayMode ? `Rays: ${m.rayMode}` : null,
+      m.fxSummary,
+    ].filter(Boolean)
+    q('bmResMeta').innerHTML = chips.map((c) => `<span>${c}</span>`).join('')
+    benchModal.hidden = false
+  }
+
+  q('benchBtn').onclick = () => onStartBenchmark?.()
+  q('benchStopBtn').onclick = () => onStopBenchmark?.()
+  const closeBenchModal = () => {
+    benchModal.hidden = true
+  }
+  q('bmCloseX').onclick = closeBenchModal
+  q('bmDoneBtn').onclick = closeBenchModal
+  benchModal.addEventListener('pointerdown', (e) => {
+    if (e.target === benchModal) closeBenchModal()
+  })
+  q('bmRerunBtn').onclick = () => {
+    closeBenchModal()
+    onStartBenchmark?.()
+  }
+
   // Touch joystick + Jump & Sprint for Walk mode
   const joyEl = q('walkJoy')
   const knobEl = q('walkKnob')
@@ -478,7 +639,22 @@ export function createUI({
   const rayKeys = Object.keys(GODRAY_MODES)
   document.addEventListener('keydown', (e) => {
     if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
-    if (e.code === 'Escape') closePopovers()
+    if (e.code === 'Escape') {
+      if (benchmarkActive) {
+        onStopBenchmark?.()
+        return
+      }
+      if (!benchModal.hidden) {
+        closeBenchModal()
+        return
+      }
+      closePopovers()
+    }
+    if (benchmarkActive) return
+    if (e.code === 'KeyB') {
+      onStartBenchmark?.()
+      return
+    }
     if (e.code === 'KeyH') setUiHidden(!uiHidden)
     if (e.code === 'KeyP') q('pauseBtn').click()
     if (e.code === 'KeyR') q('rainBtn').click()
@@ -509,6 +685,10 @@ export function createUI({
 
   return {
     paintClock,
+    syncCameraUi,
+    setBenchmarkRunning,
+    updateBenchmarkHud,
+    showBenchmarkResult,
     setFps(text) {
       q('fps').textContent = text
     },

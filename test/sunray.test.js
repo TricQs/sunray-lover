@@ -14,6 +14,7 @@ import { createSky } from '../src/sky.js'
 import { createRainSystem } from '../src/rain.js'
 import { createWorldBeams } from '../src/godrays.js'
 import { createCameraController } from '../src/camera.js'
+import { createBenchmark } from '../src/benchmark.js'
 import { resolveCollisions, isPointInsideCollider } from '../src/collision.js'
 import { buildMountainWorld, getMountainHeight } from '../src/worlds/mountain.js'
 import {
@@ -259,4 +260,38 @@ test('Japanese indoor House connects 5 rooms with real Shadow-Mapped occlusion l
 
   assert.equal(GODRAY_MODES.world.povWeight, 0)
   assert.equal(GODRAY_MODES.pov.povWeight, 1)
+})
+
+test('RDR2-style 60s benchmark skips warmup, tracks AVG/MIN/MAX/1% Low FPS, and fires completion summary', () => {
+  const bench = createBenchmark({ defaultDuration: 60 })
+  let finished = null
+  bench.start({
+    durationSec: 60,
+    context: { world: 'Village' },
+    onComplete: (res) => {
+      finished = res
+    },
+  })
+  assert.equal(bench.isRunning(), true)
+
+  // Warmup spike (first 0.5s) must NOT pollute Min FPS
+  bench.sample(0.2)
+  bench.sample(0.2)
+  bench.sample(0.1)
+  assert.equal(bench.getProgress().warmingUp, true)
+
+  // Feed 60s of mixed frame rates: 50 FPS (20ms), 100 FPS (10ms), 125 FPS (8ms)
+  const pattern = [1 / 50, 1 / 100, 1 / 125, 1 / 100, 1 / 100]
+  let idx = 0
+  while (bench.isRunning()) {
+    bench.sample(pattern[idx++ % pattern.length])
+  }
+
+  assert.ok(finished, 'Benchmark must emit final summary after 60 seconds')
+  assert.equal(finished.meta.world, 'Village')
+  assert.ok(finished.minFps >= 49 && finished.minFps <= 51, `Expected Min ~50 FPS, got ${finished.minFps}`)
+  assert.ok(finished.maxFps >= 124 && finished.maxFps <= 126, `Expected Max ~125 FPS, got ${finished.maxFps}`)
+  assert.ok(finished.avgFps > finished.minFps && finished.avgFps < finished.maxFps)
+  assert.ok(finished.low1Fps >= 49 && finished.low1Fps <= finished.avgFps)
+  assert.ok(finished.frames > 3000)
 })

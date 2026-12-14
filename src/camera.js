@@ -369,9 +369,27 @@ export function createCameraController(camera, domElement) {
     camera.quaternion.setFromEuler(tmpEuler)
   }
 
+  function resetCinematic() {
+    cineT = 0
+    cineShotIndex = 0
+    cineShotElapsed = 0
+    if (!world) return
+    if (world.cinematicShots?.length) {
+      const s0 = world.cinematicShots[0]
+      camera.position.set(...s0.fromPos)
+      currentLook.set(...s0.fromLook)
+      camera.lookAt(currentLook)
+    } else if (cinePosCurve) {
+      camera.position.copy(cinePosCurve.getPointAt(0))
+      currentLook.copy(cineLookCurve.getPointAt(0))
+      camera.lookAt(currentLook)
+    }
+  }
+
   return {
     setWorld,
     setMode,
+    resetCinematic,
     setVista: (idx) => applyVista(idx, false),
     setTouchMove,
     update,

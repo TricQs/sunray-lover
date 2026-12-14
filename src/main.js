@@ -1,16 +1,18 @@
 import * as T from 'three/webgpu'
 import {
   clock,
+  GODRAY_MODES,
   auroraEnabled,
   fireworksEnabled,
   rainAmount,
   rainState,
 } from './config.js'
-import { createTimeCycle } from './time.js'
+import { createTimeCycle, formatClock, periodName } from './time.js'
 import { createSky } from './sky.js'
 import { createRainSystem } from './rain.js'
 import { createPostPipeline, createWorldBeams } from './godrays.js'
 import { createCameraController } from './camera.js'
+import { createBenchmark } from './benchmark.js'
 import { buildMountainWorld } from './worlds/mountain.js'
 import { buildVillageWorld } from './worlds/village.js'
 import { buildCityWorld } from './worlds/city.js'
@@ -109,7 +111,51 @@ if (params.has('mode')) {
   post.setMode(params.get('mode'))
 }
 
-// 3) Director UI
+// 3) RDR2-style 60s Cinematic Benchmark + Director UI
+const benchDurationSec = params.has('benchSec')
+  ? Math.max(2, Number(params.get('benchSec')) || 60)
+  : 60
+const benchmark = createBenchmark({ defaultDuration: benchDurationSec })
+let preBenchMode = 'vista'
+
+function startBenchmark() {
+  if (benchmark.isRunning()) return
+  preBenchMode = cameraCtrl.getMode()
+  cameraCtrl.setMode('cinematic')
+  cameraCtrl.resetCinematic()
+  const fxList = []
+  if (rainState.enabled) fxList.push('Rain')
+  if (activeWorld.id === 'mountain' && auroraEnabled.value > 0.5) fxList.push('Aurora')
+  if (activeWorld.id === 'village' && fireworksEnabled.value > 0.5) fxList.push('Hanabi')
+  const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'Fallback'
+  const wPx = Math.round(innerWidth * renderer.getPixelRatio())
+  const hPx = Math.round(innerHeight * renderer.getPixelRatio())
+
+  ui.setBenchmarkRunning(true, activeWorld.label)
+  benchmark.start({
+    durationSec: benchDurationSec,
+    context: {
+      world: activeWorld.label,
+      backend,
+      resolution: `${wPx}×${hPx}`,
+      timeLabel: `${formatClock(time.hour)} (${periodName(time.hour)})`,
+      rayMode: GODRAY_MODES[post.getMode()]?.label || post.getMode(),
+      fxSummary: fxList.length ? `FX: ${fxList.join(' + ')}` : 'Clear Sky',
+    },
+    onComplete(result) {
+      cameraCtrl.setMode(preBenchMode)
+      ui.showBenchmarkResult(result)
+    },
+  })
+}
+
+function stopBenchmark() {
+  if (!benchmark.isRunning()) return
+  benchmark.stop()
+  cameraCtrl.setMode(preBenchMode)
+  ui.setBenchmarkRunning(false)
+}
+
 const ui = createUI({
   worlds: worldEntries,
   initialWorld: activeWorld,
@@ -117,6 +163,8 @@ const ui = createUI({
   cameraCtrl,
   post,
   onSelectWorld: selectWorld,
+  onStartBenchmark: startBenchmark,
+  onStopBenchmark: stopBenchmark,
 })
 
 // Fade out splash loader
@@ -128,6 +176,7 @@ if (loader) {
 
 let last = performance.now()
 let fpsStamp = last
+let benchHudStamp = last
 let frames = 0
 
 document.addEventListener('visibilitychange', () => {
@@ -139,7 +188,8 @@ document.addEventListener('visibilitychange', () => {
 renderer.setAnimationLoop(() => {
   if (document.hidden) return
   const now = performance.now()
-  const dt = Math.min(0.05, (now - last) / 1000)
+  const rawDt = (now - last) / 1000
+  const dt = Math.min(0.05, rawDt)
   last = now
 
   clock.value += dt
@@ -157,14 +207,22 @@ renderer.setAnimationLoop(() => {
   ui.paintClock()
   post.render()
 
+  if (benchmark.isRunning()) {
+    benchmark.sample(rawDt)
+    if (now - benchHudStamp >= 120) {
+      ui.updateBenchmarkHud(benchmark.getProgress())
+      benchHudStamp = now
+    }
+  }
+
   frames++
   if (now - fpsStamp >= 700) {
     const fps = Math.round((frames * 1000) / (now - fpsStamp))
     ui.setFps(
       `${fps} FPS · ${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'Fallback'}`,
     )
-    // Adaptive dynamic resolution governor with hysteresis keeps 60+ FPS smoothly without visual pop
-    if (frames > 2 && ++perfWindows >= 3) {
+    // Pause adaptive resolution scaling during benchmark so FPS readings stay 100% consistent
+    if (!benchmark.isRunning() && frames > 2 && ++perfWindows >= 3) {
       const nextScale = T.MathUtils.clamp(
         renderScale + (fps < 52 ? -0.09 : fps > 78 ? 0.05 : 0),
         0.7,
