@@ -1,0 +1,260 @@
+import * as T from 'three/webgpu'
+import {
+  positionWorld,
+  cameraPosition,
+  mix,
+  mx_noise_float,
+  smoothstep,
+  uniform,
+  hash,
+  vec2,
+  vec3,
+  float,
+  color,
+} from 'three/tsl'
+import {
+  sun,
+  clock,
+  daylight,
+  night,
+  golden,
+  lamps,
+  warmth,
+  skyHorizon,
+  skyZenith,
+  rayHaze,
+  cloudGaps,
+} from './config.js'
+
+// Hour, horizon, zenith, cloud highlight, sun/moon key tint, key intensity, base fog density
+const SKY_KEYS = [
+  [0, 0x162438, 0x050a18, 0x1e2c44, 0x9ec0f5, 0.08, 0.0032],
+  [4.8, 0x202d48, 0x091024, 0x2d3c5c, 0xa8c8f5, 0.09, 0.0038],
+  [5.6, 0x9e5e68, 0x1c2b56, 0xd48d7e, 0xff9a62, 0.45, 0.0044],
+  [6.2, 0xf2a062, 0x3b6091, 0xffcf9e, 0xffb16b, 1.5, 0.0048],
+  [7.8, 0xdde0dc, 0x3c7cb8, 0xfff4e2, 0xffe6bd, 2.5, 0.0036],
+  [11.5, 0xbcdaf0, 0x2468ab, 0xffffff, 0xfff8ec, 2.95, 0.0026],
+  [14.8, 0xc3dcf0, 0x2a70b0, 0xfffdf8, 0xfff4e2, 2.8, 0.0028],
+  [16.6, 0xe8bc8b, 0x3f6ea0, 0xffe2bc, 0xffcf88, 2.35, 0.0039],
+  [17.45, 0xf29354, 0x324d80, 0xffbc80, 0xff9f4e, 1.8, 0.0045],
+  [18.15, 0xc96254, 0x222d5b, 0xe88678, 0xff7748, 0.8, 0.0046],
+  [19.0, 0x453b61, 0x101736, 0x49456b, 0x9dbcf0, 0.16, 0.0038],
+  [20.2, 0x18273e, 0x060c1d, 0x22324d, 0x9ec0f5, 0.08, 0.0033],
+  [24, 0x162438, 0x050a18, 0x1e2c44, 0x9ec0f5, 0.08, 0.0032],
+].map(([h, ...rest]) => [h, ...rest.map((v, i) => (i < 4 ? new T.Color(v) : v))])
+
+const smooth = T.MathUtils.smoothstep
+const lerp = T.MathUtils.lerp
+
+export function createSky(scene) {
+  const cloudColor = uniform(new T.Color(0xffe2bc))
+
+  const skyMat = new T.MeshBasicNodeMaterial({
+    side: T.BackSide,
+    depthWrite: false,
+    fog: false,
+  })
+  const dir = positionWorld.sub(cameraPosition).normalize()
+  const skyUV = dir.xz
+    .div(dir.y.max(0.025).add(0.1))
+    .mul(1.25)
+    .add(vec2(clock.mul(0.0065), clock.mul(0.0022)))
+
+  // Layered wispy & cumulus clouds with bright Mie silver-lining near the sun
+  const c1 = mx_noise_float(vec3(skyUV, clock.mul(0.008)))
+  const c2 = mx_noise_float(vec3(skyUV.mul(2.9).add(vec2(3.1, -1.7)), clock.mul(0.015)))
+  const c3 = mx_noise_float(vec3(skyUV.mul(7.4), clock.mul(0.022)))
+  const vapor = c1.mul(0.62).add(c2.mul(0.28)).add(c3.mul(0.1))
+  const cover = smoothstep(0.06, 0.56, vapor).mul(cloudGaps.mul(0.55).add(0.45))
+
+  const sunDot = dir.dot(sun).clamp(0, 1)
+  const horizonGrad = smoothstep(-0.02, 0.62, dir.y).pow(0.54)
+  const baseSky = mix(skyHorizon, skyZenith, horizonGrad)
+
+  // Warm Mie horizon glow around the sun
+  const mieGlow = sunDot.pow(7).mul(0.48).add(sunDot.pow(42).mul(0.65))
+  const cloudSilver = sunDot.pow(12).mul(0.75).add(0.25)
+  const litCloud = cloudColor.add(warmth.mul(cloudSilver).mul(daylight).mul(0.5))
+  const cloudySky = mix(
+    baseSky.add(warmth.mul(mieGlow).mul(daylight).mul(0.42)),
+    litCloud,
+    cover.mul(smoothstep(0.01, 0.28, dir.y)).mul(0.82),
+  )
+
+  // Crisp stars at night
+  const starCoord = dir.xz.div(dir.y.max(0).add(1)).mul(185)
+  const starId = starCoord.floor().dot(vec2(1, 512)).add(91000)
+  const starSeed = hash(starId)
+  const starOff = vec2(hash(starId.add(210000)), hash(starId.add(520000)))
+    .mul(0.6)
+    .add(0.2)
+  const starDist = starCoord.fract().sub(starOff).length()
+  const twinkle = clock.mul(1.4).add(starId.mul(0.08)).sin().mul(0.28).add(0.78)
+  const stars = float(1)
+    .sub(smoothstep(0.012, 0.19, starDist))
+    .mul(smoothstep(0.91, 1, starSeed))
+    .mul(twinkle)
+    .mul(night)
+    .mul(smoothstep(0.05, 0.25, dir.y))
+    .mul(color(0xd8ebff))
+
+  const disc = smoothstep(0.99945, 0.99972, sunDot)
+  const solarCorona = sunDot.pow(140).mul(1.8).add(disc.mul(12))
+  const moonCorona = sunDot.pow(240).mul(0.75).add(disc.mul(3.5))
+  const celestial = warmth.mul(
+    solarCorona.mul(daylight).add(moonCorona.mul(night)),
+  )
+
+  skyMat.colorNode = cloudySky.add(
+    celestial.add(stars).mul(cover.mul(0.72).oneMinus()),
+  )
+  const dome = new T.Mesh(new T.SphereGeometry(620, 48, 30), skyMat)
+  dome.renderOrder = -10
+  scene.add(dome)
+
+  // Key sunlight with huge long-range shadow frustum (±185m, 2048x2048) so volumetric
+  // GodraysNode raymarches true sunbeams across distant mountains, villages, and skylines!
+  const keyLight = new T.DirectionalLight(0xffd49e, 2.4)
+  keyLight.castShadow = true
+  keyLight.shadow.mapSize.set(2048, 2048)
+  Object.assign(keyLight.shadow.camera, {
+    left: -185,
+    right: 185,
+    top: 185,
+    bottom: -185,
+    near: 1,
+    far: 560,
+  })
+  keyLight.shadow.camera.updateProjectionMatrix()
+  keyLight.shadow.bias = -0.0005
+  keyLight.shadow.normalBias = 0.08
+
+  const hemi = new T.HemisphereLight(0xd9ecff, 0x5c5848, 0.95)
+  const fog = new T.FogExp2(0xffc996, 0.0055)
+  scene.add(keyLight, keyLight.target, hemi)
+  scene.fog = fog
+
+  // Subtle high-altitude shadow-only cloud canopy cards that carve dramatic crepuscular
+  // sunbreaks through the sky (optional via cloudGaps uniform / toggle).
+  const cloudCasterGroup = new T.Group()
+  const casterMat = new T.MeshBasicMaterial({
+    color: 0xffffff,
+    colorWrite: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0,
+  })
+  const cloudGeo = new T.CircleGeometry(1, 10).rotateX(-Math.PI / 2)
+  const cloudCards = []
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + (i % 3) * 0.4
+    const rad = 28 + ((i * 37) % 135)
+    const m = new T.Mesh(cloudGeo, casterMat)
+    m.position.set(Math.cos(a) * rad, 132 + (i % 4) * 6, Math.sin(a) * rad)
+    m.scale.set(16 + (i % 5) * 6, 1, 12 + ((i * 3) % 5) * 5)
+    m.castShadow = true
+    cloudCasterGroup.add(m)
+    cloudCards.push({ mesh: m, baseX: m.position.x, baseZ: m.position.z })
+  }
+  scene.add(cloudCasterGroup)
+
+  const dayHemiSky = new T.Color(0xd5ecff)
+  const nightHemiSky = new T.Color(0x284066)
+  const dayHemiGround = new T.Color(0x635b49)
+  const nightHemiGround = new T.Color(0x111722)
+  let indoorProfile = false
+
+  // Dynamically switch shadow-map precision between wide outdoor landscapes (±185m)
+  // and razor-sharp indoor window/blinds/skylight godrays (±18m = ~1.7cm/texel!).
+  function setProfile(isIndoor) {
+    indoorProfile = Boolean(isIndoor)
+    const span = indoorProfile ? 19 : 185
+    Object.assign(keyLight.shadow.camera, {
+      left: -span,
+      right: span,
+      top: span,
+      bottom: -span,
+      near: 1,
+      far: indoorProfile ? 130 : 560,
+    })
+    keyLight.shadow.camera.updateProjectionMatrix()
+    keyLight.shadow.bias = indoorProfile ? -0.00028 : -0.0005
+    keyLight.shadow.normalBias = indoorProfile ? 0.025 : 0.08
+  }
+
+  function update(hour, anchorPos, t) {
+    const idx = Math.max(1, SKY_KEYS.findIndex((row) => row[0] > hour))
+    const a = SKY_KEYS[idx - 1]
+    const b = SKY_KEYS[idx]
+    const k = smooth(hour, a[0], b[0])
+
+    skyHorizon.value.lerpColors(a[1], b[1], k)
+    skyZenith.value.lerpColors(a[2], b[2], k)
+    cloudColor.value.lerpColors(a[3], b[3], k)
+    warmth.value.lerpColors(a[4], b[4], k)
+
+    const dusk = smooth(hour, 17.5, 19.3)
+    const predawn = 1 - smooth(hour, 4.9, 6.4)
+    night.value = Math.min(1, dusk + predawn)
+    daylight.value = Math.max(0.02, 1 - night.value)
+    golden.value =
+      Math.exp(-((hour - 6.35) ** 2) / 0.85) +
+      Math.exp(-((hour - 17.3) ** 2) / 0.95)
+    lamps.value = smooth(hour, 17.4, 18.7) + (1 - smooth(hour, 5.5, 6.8))
+
+    // Physically scenic sun arc: rises east-northeast, peaks south-high, sets west-northwest
+    // so Dawn & Golden Hour slice low and diagonally across every mountain pass, village, street & window!
+    const isDay = hour >= 5.4 && hour <= 18.85
+    const phase = isDay
+      ? (hour - 5.4) / 13.45
+      : ((hour + 5.15) % 24) / 10.55
+    const elev = Math.sin(Math.PI * phase)
+    const azimuth = (phase - 0.5) * Math.PI * 1.06
+    const dirX = Math.sin(azimuth) * (isDay ? 0.92 : -0.75)
+    const dirY = Math.max(0.065, elev * (isDay ? 0.88 : 0.34) + 0.045)
+    const dirZ = -Math.cos(azimuth) * 0.86 - 0.14
+    sun.value.set(dirX, dirY, dirZ).normalize()
+
+    keyLight.color.copy(warmth.value)
+    keyLight.intensity = lerp(a[5], b[5], k) * (indoorProfile ? 1.45 : 1)
+
+    if (indoorProfile) {
+      keyLight.target.position.set(0, 3.2, 0)
+      keyLight.position.set(0, 3.2, 0).addScaledVector(sun.value, 56)
+    } else {
+      const ax = anchorPos ? anchorPos.x * 0.35 : 0
+      const az = anchorPos ? anchorPos.z * 0.35 : 0
+      keyLight.target.position.set(ax, 12, az)
+      keyLight.position.set(ax, 12, az).addScaledVector(sun.value, 240)
+    }
+    keyLight.target.updateMatrixWorld()
+
+    hemi.color.copy(dayHemiSky).lerp(nightHemiSky, night.value)
+    if (indoorProfile) {
+      hemi.groundColor.setHex(0x9b8064).lerp(nightHemiGround, night.value)
+      hemi.intensity = lerp(0.82, 0.24, night.value)
+    } else {
+      hemi.groundColor.copy(dayHemiGround).lerp(nightHemiGround, night.value)
+      hemi.intensity = lerp(1.02, 0.32, night.value)
+    }
+
+    fog.color.copy(skyHorizon.value)
+    fog.density = indoorProfile
+      ? 0.0018 * rayHaze.value
+      : lerp(a[6], b[6], k) * rayHaze.value
+
+    // Drift subtle overhead cloud shadow-casters across outdoor valleys (disabled indoors for clean window shadows)
+    cloudCasterGroup.visible =
+      !indoorProfile && cloudGaps.value > 0.05 && daylight.value > 0.12
+    if (cloudCasterGroup.visible) {
+      const driftX = (t * 2.1) % 320
+      for (const c of cloudCards) {
+        let x = c.baseX + driftX
+        if (x > 160) x -= 320
+        c.mesh.position.x = x
+      }
+    }
+  }
+
+  return { keyLight, fog, dome, setProfile, update }
+}
