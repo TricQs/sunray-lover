@@ -20,6 +20,12 @@ export const rayPovWeight = uniform(0.0)
 export const rayWorldBeams = uniform(1.0)
 export const cloudGaps = uniform(1.0)
 
+// Interactive Atmosphere & Special FX uniforms (toggleable via UI)
+export const auroraEnabled = uniform(1.0)
+export const fireworksEnabled = uniform(1.0)
+export const rainAmount = uniform(0.0)
+export const rainState = { enabled: false }
+
 export const GODRAY_MODES = {
   world: {
     label: 'World-Wide',

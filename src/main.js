@@ -1,7 +1,14 @@
 import * as T from 'three/webgpu'
-import { clock } from './config.js'
+import {
+  clock,
+  auroraEnabled,
+  fireworksEnabled,
+  rainAmount,
+  rainState,
+} from './config.js'
 import { createTimeCycle } from './time.js'
 import { createSky } from './sky.js'
+import { createRainSystem } from './rain.js'
 import { createPostPipeline, createWorldBeams } from './godrays.js'
 import { createCameraController } from './camera.js'
 import { buildMountainWorld } from './worlds/mountain.js'
@@ -37,9 +44,10 @@ function resize() {
 resize()
 addEventListener('resize', resize)
 
-// 1) Sky, 24h time cycle (starts in dramatic Golden Hour!), volumetric God Ray pipeline & 3D World Beams
+// 1) Sky, 24h time cycle (starts in dramatic Golden Hour!), GPU Rain, volumetric God Ray pipeline & 3D World Beams
 const time = createTimeCycle(17.22)
 const sky = createSky(scene)
+const rain = createRainSystem(scene)
 const worldBeams = createWorldBeams(scene)
 const post = createPostPipeline(renderer, scene, camera, sky.keyLight)
 
@@ -66,7 +74,8 @@ function selectWorld(entryOrId) {
   activeWorld = entry.instance
   activeWorld.root.visible = true
   const indoor = Boolean(activeWorld.isIndoor)
-  sky.setProfile(indoor)
+  sky.setProfile(indoor, activeWorld.id)
+  rain.setIndoor(indoor)
   worldBeams.setIndoor(indoor)
   post.setIndoor(indoor)
   worldBeams.setAnchors(activeWorld.beamAnchors)
@@ -75,8 +84,19 @@ function selectWorld(entryOrId) {
   return activeWorld
 }
 
-// Optional URL query overrides (e.g. ?world=house&vista=2&hour=22.0&mode=world)
+// Optional URL query overrides (e.g. ?world=village&vista=2&hour=22.0&rain=1&aurora=1&fireworks=1)
 const params = new URLSearchParams(location.search)
+if (params.has('aurora')) {
+  auroraEnabled.value = params.get('aurora') === '0' ? 0 : 1
+}
+if (params.has('fireworks')) {
+  fireworksEnabled.value = params.get('fireworks') === '0' ? 0 : 1
+}
+if (params.has('rain')) {
+  const on = params.get('rain') === '1' || params.get('rain') === 'true'
+  rainState.enabled = on
+  rainAmount.value = on ? 1 : 0
+}
 selectWorld(params.get('world') || 'mountain')
 if (params.has('vista')) {
   cameraCtrl.setVista(Number(params.get('vista')))
@@ -124,9 +144,15 @@ renderer.setAnimationLoop(() => {
 
   clock.value += dt
   const hour = time.advance(dt)
+  // Smoothly blend rain volume & overcast atmosphere when toggled
+  const targetRain = rainState.enabled ? 1 : 0
+  rainAmount.value = T.MathUtils.damp(rainAmount.value, targetRain, 4.5, dt)
+  if (Math.abs(rainAmount.value - targetRain) < 0.002) rainAmount.value = targetRain
+
   cameraCtrl.update(dt)
   activeWorld.update(dt, camera)
   sky.update(hour, camera.position, clock.value)
+  rain.update()
   worldBeams.update()
   ui.paintClock()
   post.render()

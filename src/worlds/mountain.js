@@ -22,6 +22,7 @@ import { getTextures } from '../textures.js'
 import { createNaniteForest } from '../nanite.js'
 import { createReflectiveWater } from '../water.js'
 import { createLightPool } from '../nightlights.js'
+import { createMountainAurora } from '../aurora.js'
 import { boxCollider, circleCollider } from '../collision.js'
 
 const WORLD_SIZE = 440
@@ -275,6 +276,9 @@ export function buildMountainWorld() {
     decay: 1.52,
   })
 
+  // 5b) Realistic Multi-Curtain Northern Lights (Aurora Borealis) glowing over the snowy peaks at night!
+  const aurora = createMountainAurora(root)
+
   // 6) Audited Non-Clipping Curated Vistas & Safe High-Clearance Cinematic Spline
   const vistas = [
     {
@@ -329,6 +333,7 @@ export function buildMountainWorld() {
 
   function update(dt, camera) {
     nightLights.update(camera)
+    aurora.update()
     if (camera) {
       naniteForest.update(camera, typeof innerHeight === 'number' ? innerHeight : 900)
     }
@@ -348,6 +353,7 @@ export function buildMountainWorld() {
     cinematicLook,
     beamAnchors,
     naniteForest,
+    aurora,
     update,
   }
 }

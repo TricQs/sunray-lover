@@ -284,6 +284,34 @@ strong {
   font-size: 12.5px;
   line-height: 1;
 }
+.fx-icon {
+  color: #7de2d1;
+  font-size: 12.5px;
+  line-height: 1;
+}
+.fx-dot:not([hidden]) {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #67d2ff;
+  box-shadow: 0 0 6px #67d2ff;
+}
+.toggle-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+aside .toggle-label strong {
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+.toggle-label small {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
 .ray-prefix {
   color: var(--text-muted);
 }
@@ -562,12 +590,12 @@ kbd {
     display: none;
   }
   .seg button {
-    padding: 6px 8px;
-    font-size: 10.5px;
+    padding: 6px 7px;
+    font-size: 10px;
   }
   .dock-pill {
-    padding: 6px 8px;
-    font-size: 10.5px;
+    padding: 6px 7px;
+    font-size: 10px;
   }
   aside {
     width: calc(100vw - 16px);

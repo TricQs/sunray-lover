@@ -4,6 +4,9 @@ import {
   rayHaze,
   rayReach,
   cloudGaps,
+  auroraEnabled,
+  fireworksEnabled,
+  rainState,
 } from './config.js'
 import {
   TIME_PRESETS,
@@ -124,6 +127,25 @@ export function createUI({
       </div>
     </aside>
 
+    <aside id="fxPanel" hidden aria-label="Weather & Night Effects">
+      <header>
+        <strong>Atmosphere &amp; FX</strong>
+        <span class="sub">Weather &amp; Night</span>
+      </header>
+      <button id="rainBtn" class="toggle-row" aria-pressed="${rainState.enabled}">
+        <span class="toggle-label"><strong>Rain</strong><small>Dynamic overcast &amp; rainfall</small></span>
+        <i></i>
+      </button>
+      <button id="auroraBtn" class="toggle-row" aria-pressed="${auroraEnabled.value > 0.5}">
+        <span class="toggle-label"><strong>Aurora Borealis</strong><small>Mountain · Night sky</small></span>
+        <i></i>
+      </button>
+      <button id="fireworksBtn" class="toggle-row" aria-pressed="${fireworksEnabled.value > 0.5}">
+        <span class="toggle-label"><strong>Hanabi Fireworks</strong><small>Village · Night festival</small></span>
+        <i></i>
+      </button>
+    </aside>
+
     <aside id="helpPanel" hidden aria-label="Controls">
       <header>
         <strong>Controls</strong>
@@ -136,6 +158,7 @@ export function createUI({
         <span><kbd>1 – 5</kbd> Switch Vista / Room</span>
         <span><kbd>V</kbd> Vista / Cinematic / Walk</span>
         <span><kbd>G</kbd> Cycle God Ray mode</span>
+        <span><kbd>R</kbd> Toggle Rain</span>
         <span><kbd>P</kbd> Pause / resume time</span>
         <span><kbd>H</kbd> Hide / show UI</span>
       </div>
@@ -158,6 +181,12 @@ export function createUI({
         <span class="ray-icon" aria-hidden="true">✦</span>
         <span class="ray-prefix">Rays</span>
         <b id="rayModeLabel">World-Wide</b>
+      </button>
+      <span class="dock-sep" aria-hidden="true"></span>
+      <button id="fxBtn" class="dock-pill" aria-expanded="false" aria-controls="fxPanel" title="Weather, Aurora &amp; Fireworks">
+        <span class="fx-icon" aria-hidden="true">✧</span>
+        <b>FX</b>
+        <span id="rainDot" class="fx-dot" hidden aria-hidden="true"></span>
       </button>
     </nav>`
   document.body.append(dock)
@@ -182,6 +211,7 @@ export function createUI({
   const popovers = [
     ['rayPanel', 'rayBtn'],
     ['timePanel', 'timeBtn'],
+    ['fxPanel', 'fxBtn'],
     ['helpPanel', 'helpBtn'],
   ]
   function closePopovers() {
@@ -201,6 +231,7 @@ export function createUI({
 
   q('rayBtn').onclick = () => togglePopover('rayPanel', 'rayBtn')
   q('timeBtn').onclick = () => togglePopover('timePanel', 'timeBtn')
+  q('fxBtn').onclick = () => togglePopover('fxPanel', 'fxBtn')
   q('helpBtn').onclick = () => togglePopover('helpPanel', 'helpBtn')
 
   // World selection
@@ -290,6 +321,26 @@ export function createUI({
   q('cloudGapsBtn').onclick = (e) => {
     cloudGaps.value = cloudGaps.value > 0.5 ? 0 : 1
     e.currentTarget.setAttribute('aria-pressed', String(cloudGaps.value > 0.5))
+  }
+
+  // Atmosphere & Night FX toggles (Rain, Mountain Aurora, Village Hanabi Fireworks)
+  function syncFxUi() {
+    q('rainBtn').setAttribute('aria-pressed', String(rainState.enabled))
+    q('auroraBtn').setAttribute('aria-pressed', String(auroraEnabled.value > 0.5))
+    q('fireworksBtn').setAttribute('aria-pressed', String(fireworksEnabled.value > 0.5))
+    q('rainDot').hidden = !rainState.enabled
+  }
+  q('rainBtn').onclick = () => {
+    rainState.enabled = !rainState.enabled
+    syncFxUi()
+  }
+  q('auroraBtn').onclick = () => {
+    auroraEnabled.value = auroraEnabled.value > 0.5 ? 0 : 1
+    syncFxUi()
+  }
+  q('fireworksBtn').onclick = () => {
+    fireworksEnabled.value = fireworksEnabled.value > 0.5 ? 0 : 1
+    syncFxUi()
   }
 
   // Time controls
@@ -430,6 +481,7 @@ export function createUI({
     if (e.code === 'Escape') closePopovers()
     if (e.code === 'KeyH') setUiHidden(!uiHidden)
     if (e.code === 'KeyP') q('pauseBtn').click()
+    if (e.code === 'KeyR') q('rainBtn').click()
     if (e.code === 'KeyG') {
       const next = rayKeys[(rayKeys.indexOf(post.getMode()) + 1) % rayKeys.length]
       applyRayMode(next)
@@ -452,6 +504,7 @@ export function createUI({
   renderVistas(currentWorld)
   syncCameraUi()
   syncTimeUi()
+  syncFxUi()
   paintClock()
 
   return {

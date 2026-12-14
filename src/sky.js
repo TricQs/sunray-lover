@@ -24,6 +24,8 @@ import {
   skyZenith,
   rayHaze,
   cloudGaps,
+  auroraEnabled,
+  rainAmount,
 } from './config.js'
 
 // Hour, horizon, zenith, cloud highlight, sun/moon key tint, key intensity, base fog density
@@ -65,20 +67,28 @@ export function createSky(scene) {
   const c2 = mx_noise_float(vec3(skyUV.mul(2.9).add(vec2(3.1, -1.7)), clock.mul(0.015)))
   const c3 = mx_noise_float(vec3(skyUV.mul(7.4), clock.mul(0.022)))
   const vapor = c1.mul(0.62).add(c2.mul(0.28)).add(c3.mul(0.1))
-  const cover = smoothstep(0.06, 0.56, vapor).mul(cloudGaps.mul(0.55).add(0.45))
+  const clearCover = smoothstep(0.06, 0.56, vapor).mul(cloudGaps.mul(0.55).add(0.45))
+  const rainCover = smoothstep(-0.32, 0.35, vapor).mul(0.92).add(0.14).clamp()
+  const cover = mix(clearCover, rainCover, rainAmount)
 
   const sunDot = dir.dot(sun).clamp(0, 1)
   const horizonGrad = smoothstep(-0.02, 0.62, dir.y).pow(0.54)
   const baseSky = mix(skyHorizon, skyZenith, horizonGrad)
 
-  // Warm Mie horizon glow around the sun
+  // Warm Mie horizon glow around the sun (softened under rain clouds)
+  const dryFactor = rainAmount.mul(0.78).oneMinus()
   const mieGlow = sunDot.pow(7).mul(0.48).add(sunDot.pow(42).mul(0.65))
   const cloudSilver = sunDot.pow(12).mul(0.75).add(0.25)
-  const litCloud = cloudColor.add(warmth.mul(cloudSilver).mul(daylight).mul(0.5))
+  const rainCloudCol = mix(color(0x1b2636), color(0x5d6d7e), daylight)
+  const litCloud = mix(
+    cloudColor.add(warmth.mul(cloudSilver).mul(daylight).mul(0.5)),
+    rainCloudCol,
+    rainAmount.mul(0.72),
+  )
   const cloudySky = mix(
-    baseSky.add(warmth.mul(mieGlow).mul(daylight).mul(0.42)),
+    baseSky.add(warmth.mul(mieGlow).mul(daylight).mul(dryFactor).mul(0.42)),
     litCloud,
-    cover.mul(smoothstep(0.01, 0.28, dir.y)).mul(0.82),
+    cover.mul(smoothstep(0.01, 0.28, dir.y)).mul(mix(float(0.82), float(0.94), rainAmount)),
   )
 
   // Crisp stars at night
@@ -162,10 +172,18 @@ export function createSky(scene) {
 
   const dayHemiSky = new T.Color(0xd5ecff)
   const nightHemiSky = new T.Color(0x466ba6)
+  const auroraHemiSky = new T.Color(0x36a68c)
+  const rainHorizonDay = new T.Color(0x6f7e8e)
+  const rainZenithDay = new T.Color(0x3b495c)
+  const rainHorizonNight = new T.Color(0x162234)
+  const rainZenithNight = new T.Color(0x09111f)
   const dayHemiGround = new T.Color(0x635b49)
   const nightHemiGround = new T.Color(0x212f42)
   const indoorNightGround = new T.Color(0x36313a)
+  const tmpRainH = new T.Color()
+  const tmpRainZ = new T.Color()
   let indoorProfile = false
+  let auroraTintActive = false
 
   // Smart on-demand shadow-map invalidation: avoids re-rendering the entire world's shadow map
   // 120×/sec when the sun, camera anchor, and drifting clouds haven't moved appreciably!
@@ -182,8 +200,9 @@ export function createSky(scene) {
 
   // Dynamically switch shadow-map precision between wide outdoor landscapes (±185m)
   // and razor-sharp indoor window/blinds/skylight godrays (±18m = ~2.3cm/texel!).
-  function setProfile(isIndoor) {
+  function setProfile(isIndoor, worldId = '') {
     indoorProfile = Boolean(isIndoor)
+    auroraTintActive = worldId === 'mountain'
     const span = indoorProfile ? 19 : 185
     Object.assign(keyLight.shadow.camera, {
       left: -span,
@@ -219,6 +238,15 @@ export function createSky(scene) {
       Math.exp(-((hour - 17.3) ** 2) / 0.95)
     lamps.value = smooth(hour, 17.4, 18.7) + (1 - smooth(hour, 5.5, 6.8))
 
+    // Moody rain overcast sky & atmospheric haze modulation
+    const rain = rainAmount.value
+    if (rain > 0.005) {
+      tmpRainH.lerpColors(rainHorizonDay, rainHorizonNight, night.value)
+      tmpRainZ.lerpColors(rainZenithDay, rainZenithNight, night.value)
+      skyHorizon.value.lerp(tmpRainH, rain * 0.68)
+      skyZenith.value.lerp(tmpRainZ, rain * 0.62)
+    }
+
     // Physically scenic sun arc: rises east-northeast, peaks south-high, sets west-northwest
     // so Dawn & Golden Hour slice low and diagonally across every mountain pass, village, street & window!
     const isDay = hour >= 5.4 && hour <= 18.85
@@ -234,7 +262,11 @@ export function createSky(scene) {
 
     keyLight.color.copy(warmth.value)
     // Balanced chill indoor sunlight: warm golden beams without overexposing midday floors
-    keyLight.intensity = lerp(a[5], b[5], k) * (indoorProfile ? lerp(1.18, 0.92, daylight.value) : 1)
+    const rainDim = 1 - rain * 0.42
+    keyLight.intensity =
+      lerp(a[5], b[5], k) *
+      (indoorProfile ? lerp(1.18, 0.92, daylight.value) : 1) *
+      rainDim
 
     if (indoorProfile) {
       keyLight.target.position.set(0, 3.2, 0)
@@ -248,19 +280,27 @@ export function createSky(scene) {
     keyLight.target.updateMatrixWorld()
 
     hemi.color.copy(dayHemiSky).lerp(nightHemiSky, night.value)
+    // Subtle emerald-teal ambient bounce across mountain snow peaks when Aurora Borealis glows at night!
+    const auroraBounce =
+      auroraTintActive && !indoorProfile
+        ? night.value * auroraEnabled.value * (1 - rain * 0.55)
+        : 0
+    if (auroraBounce > 0.01) {
+      hemi.color.lerp(auroraHemiSky, auroraBounce * 0.45)
+    }
     if (indoorProfile) {
       // Chill warm daytime floor bounce + calm readable moonlit indigo night ambient
       hemi.groundColor.setHex(0xa88f72).lerp(indoorNightGround, night.value)
       hemi.intensity = lerp(0.84, 0.46, night.value)
     } else {
       hemi.groundColor.copy(dayHemiGround).lerp(nightHemiGround, night.value)
-      hemi.intensity = lerp(1.02, 0.62, night.value)
+      hemi.intensity = lerp(1.02, 0.62, night.value) + auroraBounce * 0.16
     }
 
     fog.color.copy(skyHorizon.value)
     fog.density = indoorProfile
       ? 0.0018 * rayHaze.value
-      : lerp(a[6], b[6], k) * rayHaze.value
+      : lerp(a[6], b[6], k) * rayHaze.value * (1 + rain * 0.85)
 
     // Drift subtle overhead cloud shadow-casters across outdoor valleys (disabled indoors for clean window shadows)
     const cloudsOn =

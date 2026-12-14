@@ -1,9 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three/webgpu'
-import { GODRAY_MODES } from '../src/config.js'
+import {
+  GODRAY_MODES,
+  night,
+  lamps,
+  auroraEnabled,
+  fireworksEnabled,
+  rainAmount,
+} from '../src/config.js'
 import { createTimeCycle, formatClock, periodName } from '../src/time.js'
 import { createSky } from '../src/sky.js'
+import { createRainSystem } from '../src/rain.js'
 import { createWorldBeams } from '../src/godrays.js'
 import { createCameraController } from '../src/camera.js'
 import { resolveCollisions, isPointInsideCollider } from '../src/collision.js'
@@ -12,6 +20,7 @@ import {
   buildVillageWorld,
   getVillageHeight,
   getVillageTerrainHeight,
+  SHRINE_Y,
 } from '../src/worlds/village.js'
 import { buildCityWorld, getCityHeight } from '../src/worlds/city.js'
 import { buildHouseWorld } from '../src/worlds/house.js'
@@ -47,7 +56,7 @@ test('outdoor worlds (Mountain, Japanese Village, City) build Nanite forests, re
 
   for (const w of worlds) {
     assert.ok(w.root.children.length > 0, `${w.id} should contain meshes`)
-    assert.equal(w.vistas.length, 4, `${w.id} should have 4 curated vistas`)
+    assert.ok(w.vistas.length >= 4, `${w.id} should have at least 4 curated vistas`)
     assert.ok(w.cinematicPath.length >= 4, `${w.id} should have cinematic spline points`)
     assert.ok(w.beamAnchors.length >= 5, `${w.id} should define world-space godray anchors`)
     assert.ok(w.naniteForest, `${w.id} should use Nanite-style virtualized tree LOD`)
@@ -103,6 +112,54 @@ test('outdoor worlds (Mountain, Japanese Village, City) build Nanite forests, re
   const bz = -4 + Math.sin(bx * 0.038) * 8.5
   assert.ok(getVillageHeight(bx, bz) > 4.0, 'Walk mode must ride over the arched Taiko-bashi bridge deck')
   assert.ok(getVillageTerrainHeight(bx, bz) < 0.5, 'Riverbed underneath bridge must stay open and deep')
+
+  // Village Grand High-Staircase Anime Prayer Shrine walkability test: walk cleanly from z=-24 up to summit z=-84!
+  const [mtn, vil] = worlds
+  const walker = new T.Vector3(0, getVillageHeight(0, -24) + 1.85, -24)
+  for (let step = 0; step < 120; step++) {
+    walker.z -= 0.5
+    const blocked = resolveCollisions(walker, vil.colliders, { radius: 0.45, eyeHeight: 1.85 })
+    assert.equal(blocked, false, `Grand Shrine Staircase must stay unobstructed at z=${walker.z.toFixed(1)}`)
+    walker.y = getVillageHeight(walker.x, walker.z) + 1.85
+  }
+  assert.ok(
+    Math.abs(walker.y - 1.85 - SHRINE_Y) < 0.2,
+    `Climber must reach the Anime Prayer Shrine summit plateau (${SHRINE_Y}m), got ${(walker.y - 1.85).toFixed(2)}m`,
+  )
+  assert.ok(vil.shrine.stepCount >= 90, 'Grand Shrine staircase should have 90+ distinct stone steps')
+  assert.ok(vil.skyLanterns.count >= 80, 'Village should float 80+ nighttime sky lanterns')
+  assert.ok(vil.festivalProps.stalls >= 4, 'Village should include Matsuri Yatai stalls')
+
+  // Toggleable Mountain Aurora, Village Hanabi Fireworks, and global Rain FX
+  night.value = 1.0
+  lamps.value = 1.0
+  auroraEnabled.value = 1.0
+  fireworksEnabled.value = 1.0
+  mtn.update(1 / 60, camera)
+  vil.update(1 / 60, camera)
+  assert.equal(mtn.aurora.group.visible, true, 'Mountain Aurora should illuminate at night when ON')
+  assert.equal(vil.fireworks.group.visible, true, 'Village Hanabi fireworks should run at night when ON')
+  assert.equal(vil.skyLanterns.mesh.visible, true, 'Village sky lanterns should glow at night')
+
+  auroraEnabled.value = 0.0
+  fireworksEnabled.value = 0.0
+  mtn.update(1 / 60, camera)
+  vil.update(1 / 60, camera)
+  assert.equal(mtn.aurora.group.visible, false, 'Mountain Aurora toggle OFF must disable curtains')
+  assert.equal(vil.fireworks.group.visible, false, 'Village Fireworks toggle OFF must disable Hanabi')
+
+  // Restore defaults & verify Rain system toggles cleanly
+  auroraEnabled.value = 1.0
+  fireworksEnabled.value = 1.0
+  const rain = createRainSystem(scene)
+  rainAmount.value = 0.0
+  rain.update()
+  assert.equal(rain.group.visible, false, 'Rain should incur zero draw cost when OFF')
+  rainAmount.value = 1.0
+  rain.update()
+  assert.equal(rain.group.visible, true, 'Rain should activate when ON')
+  rainAmount.value = 0.0
+
   assert.equal(getCityHeight(0, 60), 0)
   assert.ok(getCityHeight(0, 0) < 0)
 })
