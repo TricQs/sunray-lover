@@ -116,7 +116,9 @@ export function createSky(scene) {
   // GodraysNode raymarches true sunbeams across distant mountains, villages, and skylines!
   const keyLight = new T.DirectionalLight(0xffd49e, 2.4)
   keyLight.castShadow = true
-  keyLight.shadow.mapSize.set(2048, 2048)
+  keyLight.shadow.mapSize.set(1536, 1536)
+  keyLight.shadow.autoUpdate = false
+  keyLight.shadow.needsUpdate = true
   Object.assign(keyLight.shadow.camera, {
     left: -185,
     right: 185,
@@ -165,8 +167,21 @@ export function createSky(scene) {
   const indoorNightGround = new T.Color(0x2d2932)
   let indoorProfile = false
 
+  // Smart on-demand shadow-map invalidation: avoids re-rendering the entire world's shadow map
+  // 120×/sec when the sun, camera anchor, and drifting clouds haven't moved appreciably!
+  const lastShadowSun = new T.Vector3(Infinity, 0, 0)
+  let lastAnchorX = Infinity
+  let lastAnchorZ = Infinity
+  let lastCloudStamp = -10
+  let lastCloudVis = false
+
+  function invalidateShadow() {
+    keyLight.shadow.needsUpdate = true
+    lastShadowSun.set(Infinity, 0, 0)
+  }
+
   // Dynamically switch shadow-map precision between wide outdoor landscapes (±185m)
-  // and razor-sharp indoor window/blinds/skylight godrays (±18m = ~1.7cm/texel!).
+  // and razor-sharp indoor window/blinds/skylight godrays (±18m = ~2.3cm/texel!).
   function setProfile(isIndoor) {
     indoorProfile = Boolean(isIndoor)
     const span = indoorProfile ? 19 : 185
@@ -181,6 +196,7 @@ export function createSky(scene) {
     keyLight.shadow.camera.updateProjectionMatrix()
     keyLight.shadow.bias = indoorProfile ? -0.00028 : -0.0005
     keyLight.shadow.normalBias = indoorProfile ? 0.025 : 0.08
+    invalidateShadow()
   }
 
   function update(hour, anchorPos, t) {
@@ -247,9 +263,10 @@ export function createSky(scene) {
       : lerp(a[6], b[6], k) * rayHaze.value
 
     // Drift subtle overhead cloud shadow-casters across outdoor valleys (disabled indoors for clean window shadows)
-    cloudCasterGroup.visible =
+    const cloudsOn =
       !indoorProfile && cloudGaps.value > 0.05 && daylight.value > 0.12
-    if (cloudCasterGroup.visible) {
+    cloudCasterGroup.visible = cloudsOn
+    if (cloudsOn) {
       const driftX = (t * 2.1) % 320
       for (const c of cloudCards) {
         let x = c.baseX + driftX
@@ -257,7 +274,25 @@ export function createSky(scene) {
         c.mesh.position.x = x
       }
     }
+
+    // Trigger shadow map refresh only when sun angle, shadow frustum center, or cloud breaks shift meaningfully
+    const sunMoved = sun.value.distanceToSquared(lastShadowSun) > 0.000018
+    const axNow = keyLight.target.position.x
+    const azNow = keyLight.target.position.z
+    const anchorMoved =
+      !indoorProfile &&
+      (axNow - lastAnchorX) ** 2 + (azNow - lastAnchorZ) ** 2 > 2.25
+    const cloudTick =
+      cloudsOn !== lastCloudVis || (cloudsOn && Math.abs(t - lastCloudStamp) > 0.38)
+    if (sunMoved || anchorMoved || cloudTick) {
+      keyLight.shadow.needsUpdate = true
+      lastShadowSun.copy(sun.value)
+      lastAnchorX = axNow
+      lastAnchorZ = azNow
+      lastCloudVis = cloudsOn
+      lastCloudStamp = t
+    }
   }
 
-  return { keyLight, fog, dome, setProfile, update }
+  return { keyLight, fog, dome, setProfile, invalidateShadow, update }
 }

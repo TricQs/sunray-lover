@@ -186,42 +186,33 @@ export function createPostPipeline(renderer, scene, camera, keyLight) {
 
   const glow = bloom(colorTex, 0.12, 0.38, 1.32)
 
-  // Ground-Truth Ambient Occlusion (GTAO) for realistic indoor contact shadows in House rooms
+  // Ground-Truth Ambient Occlusion (GTAO) — wired ONLY into indoorOutput so outdoor worlds pay 0.00ms!
   const aoPass = ao(depthTex, null, camera)
-  aoPass.resolutionScale = 0.42
-  aoPass.samples.value = 8
+  aoPass.resolutionScale = 0.36
+  aoPass.samples.value = 6
   aoPass.radius.value = 0.48
   aoPass.scale.value = 1.05
   aoPass.thickness.value = 1.2
   const aoTex = aoPass.getTextureNode()
 
-  // Real 3D shadow-map volumetric raymarching across the entire 370m directional frustum
+  // Real 3D shadow-map volumetric raymarching (24 steps @ 0.38 scale + smooth 5-tap blur = crisp & fast)
   const volume = godrays(depthTex, camera, keyLight)
-  volume.resolutionScale = 0.48
-  volume.raymarchSteps.value = 34
+  volume.resolutionScale = 0.38
+  volume.raymarchSteps.value = 24
   volume.density.value = 1.45
   volume.maxDensity.value = 0.92
   volume.distanceAttenuation.value = 0.42
   const rayTex = volume.getTextureNode()
 
-  // Smooth 9-tap blur eliminates raymarching jitter while preserving crisp shadow-shaft contrast
-  const stride = vec2(2.6).div(screenSize)
-  let energy = rayTex.r.mul(4)
-  for (const [dx, dy, w] of [
-    [1, 0, 2],
-    [-1, 0, 2],
-    [0, 1, 2],
-    [0, -1, 2],
-    [1, 1, 1],
-    [-1, 1, 1],
-    [1, -1, 1],
-    [-1, -1, 1],
-  ]) {
-    energy = energy.add(
-      rayTex.sample(screenUV.add(stride.mul(vec2(dx, dy)))).r.mul(w),
-    )
-  }
-  const rayEnergy = energy.div(16)
+  // Fast 5-tap rotated Gaussian blur eliminates raymarching jitter with 44% fewer texture fetches
+  const stride = vec2(2.7).div(screenSize)
+  const rayEnergy = rayTex.r
+    .mul(4)
+    .add(rayTex.sample(screenUV.add(stride.mul(vec2(1, 1)))).r.mul(2))
+    .add(rayTex.sample(screenUV.add(stride.mul(vec2(-1, 1)))).r.mul(2))
+    .add(rayTex.sample(screenUV.add(stride.mul(vec2(1, -1)))).r.mul(2))
+    .add(rayTex.sample(screenUV.add(stride.mul(vec2(-1, -1)))).r.mul(2))
+    .div(12)
 
   const sunScreen = uniform(new T.Vector2(0.5, 0.5))
   const povFactor = uniform(1)
@@ -271,18 +262,23 @@ export function createPostPipeline(renderer, scene, camera, keyLight) {
     warmth.mul(sunHalo).mul(daylight).mul(0.26),
   )
 
-  const indoorAo = mix(float(1), aoTex.r.clamp(0.42, 1.0), indoorUniform.mul(0.75))
-  const baseRgb = mix(colorTex.rgb.mul(indoorAo), aerialTint, aerialFactor)
-  const combined = baseRgb.add(glow.rgb).add(volumetricRays).max(0)
+  const buildFinalNode = (rgbNode) => {
+    const combined = rgbNode.add(glow.rgb).add(volumetricRays).max(0)
+    const vig = float(1).sub(
+      screenUV.sub(0.5).length().pow(2).mul(mix(float(0.38), float(0.26), indoorUniform)),
+    )
+    const x = combined.mul(mix(float(0.92), float(0.98), indoorUniform))
+    const filmic = x
+      .mul(x.mul(2.51).add(0.03))
+      .div(x.mul(x.mul(2.43).add(0.59)).add(0.14))
+      .clamp(0, 1)
+    return vec4(filmic.mul(vig), 1)
+  }
 
-  // Subtle cinematic vignette & ACES filmic tone curve (balanced chill indoor & rich outdoor highlights)
-  const vig = float(1).sub(screenUV.sub(0.5).length().pow(2).mul(mix(float(0.38), float(0.26), indoorUniform)))
-  const x = combined.mul(mix(float(0.92), float(0.98), indoorUniform))
-  const filmic = x
-    .mul(x.mul(2.51).add(0.03))
-    .div(x.mul(x.mul(2.43).add(0.59)).add(0.14))
-    .clamp(0, 1)
-  pipeline.outputNode = vec4(filmic.mul(vig), 1)
+  // Separate outdoor (zero GTAO GPU cost) and indoor (with GTAO contact shadows) output graphs!
+  const outdoorOutput = buildFinalNode(mix(colorTex.rgb, aerialTint, aerialFactor))
+  const indoorOutput = buildFinalNode(colorTex.rgb.mul(aoTex.r.clamp(0.45, 1.0).mul(0.75).add(0.25)))
+  pipeline.outputNode = outdoorOutput
 
   const projected = new T.Vector3()
   const camFwd = new T.Vector3()
@@ -300,8 +296,13 @@ export function createPostPipeline(renderer, scene, camera, keyLight) {
   setMode('world')
 
   function setIndoor(isIndoor) {
-    indoorMode = Boolean(isIndoor)
-    indoorUniform.value = indoorMode ? 1 : 0
+    const next = Boolean(isIndoor)
+    indoorUniform.value = next ? 1 : 0
+    if (next !== indoorMode) {
+      indoorMode = next
+      pipeline.outputNode = indoorMode ? indoorOutput : outdoorOutput
+      pipeline.needsUpdate = true
+    }
   }
 
   function render() {

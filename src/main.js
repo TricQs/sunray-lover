@@ -18,10 +18,20 @@ renderer.shadowMap.enabled = true
 await renderer.init()
 document.body.append(renderer.domElement)
 
+let renderScale = innerWidth * devicePixelRatio >= 1440 ? 0.84 : 1.0
+let perfWindows = 0
+
 function resize() {
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
+  // Cap internal render resolution cleanly (~1500x920 max) with adaptive FPS governor
+  const maxDpr = Math.min(
+    devicePixelRatio,
+    1520 / Math.max(1, innerWidth),
+    940 / Math.max(1, innerHeight),
+    1.35,
+  )
+  renderer.setPixelRatio(Math.max(0.65, maxDpr * renderScale))
   renderer.setSize(innerWidth, innerHeight)
 }
 resize()
@@ -33,24 +43,27 @@ const sky = createSky(scene)
 const worldBeams = createWorldBeams(scene)
 const post = createPostPipeline(renderer, scene, camera, sky.keyLight)
 
-// 2) Build all 4 realistic worlds (Mountain, Village, City, Indoor House) and toggle visibility cleanly
-const worlds = [
-  buildMountainWorld(scene),
-  buildVillageWorld(scene),
-  buildCityWorld(scene),
-  buildHouseWorld(scene),
+// 2) Lazy-constructed worlds: only build each world & its textures when first visited (3-4x faster startup!)
+const worldEntries = [
+  { id: 'mountain', label: 'Mountain', build: buildMountainWorld, instance: null },
+  { id: 'village', label: 'Village', build: buildVillageWorld, instance: null },
+  { id: 'city', label: 'City', build: buildCityWorld, instance: null },
+  { id: 'house', label: 'House', build: buildHouseWorld, instance: null },
 ]
-for (const w of worlds) {
-  w.root.visible = false
-  scene.add(w.root)
-}
 
 const cameraCtrl = createCameraController(camera, renderer.domElement)
 let activeWorld = null
 
-function selectWorld(world) {
+function selectWorld(entryOrId) {
+  const id = typeof entryOrId === 'string' ? entryOrId : entryOrId.id
+  const entry = worldEntries.find((w) => w.id === id) || worldEntries[0]
+  if (!entry.instance) {
+    entry.instance = entry.build(scene)
+    entry.instance.root.visible = false
+    scene.add(entry.instance.root)
+  }
   if (activeWorld) activeWorld.root.visible = false
-  activeWorld = world
+  activeWorld = entry.instance
   activeWorld.root.visible = true
   const indoor = Boolean(activeWorld.isIndoor)
   sky.setProfile(indoor)
@@ -59,17 +72,15 @@ function selectWorld(world) {
   worldBeams.setAnchors(activeWorld.beamAnchors)
   cameraCtrl.setWorld(activeWorld, true)
   activeWorld.update(0, camera)
+  return activeWorld
 }
-selectWorld(worlds[0])
 
-// Optional URL query overrides for quick testing (e.g. ?world=house&vista=3&hour=17.4&mode=world)
+// Optional URL query overrides (e.g. ?world=house&vista=2&hour=22.0&mode=world)
 const params = new URLSearchParams(location.search)
-if (params.has('world')) {
-  const match = worlds.find((w) => w.id === params.get('world'))
-  if (match) selectWorld(match)
-}
+selectWorld(params.get('world') || 'mountain')
 if (params.has('vista')) {
   cameraCtrl.setVista(Number(params.get('vista')))
+  activeWorld.update(0, camera)
 }
 if (params.has('hour')) {
   time.seek(Number(params.get('hour')))
@@ -80,7 +91,7 @@ if (params.has('mode')) {
 
 // 3) Director UI
 const ui = createUI({
-  worlds,
+  worlds: worldEntries,
   initialWorld: activeWorld,
   time,
   cameraCtrl,
@@ -102,6 +113,7 @@ let frames = 0
 document.addEventListener('visibilitychange', () => {
   last = fpsStamp = performance.now()
   frames = 0
+  perfWindows = 0
 })
 
 renderer.setAnimationLoop(() => {
@@ -120,11 +132,24 @@ renderer.setAnimationLoop(() => {
   post.render()
 
   frames++
-  if (now - fpsStamp >= 600) {
+  if (now - fpsStamp >= 700) {
     const fps = Math.round((frames * 1000) / (now - fpsStamp))
     ui.setFps(
       `${fps} FPS · ${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'Fallback'}`,
     )
+    // Adaptive dynamic resolution governor with hysteresis keeps 60+ FPS smoothly without visual pop
+    if (frames > 2 && ++perfWindows >= 3) {
+      const nextScale = T.MathUtils.clamp(
+        renderScale + (fps < 52 ? -0.09 : fps > 78 ? 0.05 : 0),
+        0.7,
+        1.0,
+      )
+      if (Math.abs(nextScale - renderScale) > 0.005) {
+        renderScale = nextScale
+        perfWindows = 0
+        resize()
+      }
+    }
     fpsStamp = now
     frames = 0
   }

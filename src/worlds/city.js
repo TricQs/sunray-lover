@@ -295,8 +295,8 @@ export function buildCityWorld() {
     clockNode: clock,
     sunNode: sun,
     daylightNode: daylight,
-    lodPixels: [115, 45, 14],
-    shadowProxyRange: 140,
+    lodPixels: [155, 60, 18],
+    shadowProxyRange: 115,
     cellSize: 34,
   })
   colliders.push(...naniteForest.colliders)

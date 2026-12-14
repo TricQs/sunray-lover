@@ -61,8 +61,8 @@ export const TREE_SPECIES = {
     bark: 0x3a2c22,
     leafA: 0x173020,
     leafB: 0x355431,
-    cardSize: 0.95,
-    cardsPerTip: 6,
+    cardSize: 1.12,
+    cardsPerTip: 4,
     sway: 0.06,
   },
   sugi: {
@@ -74,8 +74,8 @@ export const TREE_SPECIES = {
     bark: 0x5a3a28,
     leafA: 0x1d3a26,
     leafB: 0x3e5d34,
-    cardSize: 1.0,
-    cardsPerTip: 6,
+    cardSize: 1.18,
+    cardsPerTip: 4,
     sway: 0.05,
   },
   sakura: {
@@ -92,8 +92,8 @@ export const TREE_SPECIES = {
     radiusDecay: 0.58,
     trunkFrac: 0.34,
     droop: 0.16,
-    cardSize: 0.82,
-    cardsPerTip: 15,
+    cardSize: 0.98,
+    cardsPerTip: 9,
     sway: 0.09,
   },
   momiji: {
@@ -110,8 +110,8 @@ export const TREE_SPECIES = {
     radiusDecay: 0.6,
     trunkFrac: 0.3,
     droop: 0.1,
-    cardSize: 0.78,
-    cardsPerTip: 15,
+    cardSize: 0.94,
+    cardsPerTip: 9,
     sway: 0.1,
   },
   zelkova: {
@@ -128,8 +128,8 @@ export const TREE_SPECIES = {
     radiusDecay: 0.6,
     trunkFrac: 0.3,
     droop: 0.05,
-    cardSize: 0.95,
-    cardsPerTip: 15,
+    cardSize: 1.14,
+    cardsPerTip: 9,
     sway: 0.07,
   },
   alder: {
@@ -146,8 +146,8 @@ export const TREE_SPECIES = {
     radiusDecay: 0.59,
     trunkFrac: 0.28,
     droop: 0.14,
-    cardSize: 0.88,
-    cardsPerTip: 14,
+    cardSize: 1.06,
+    cardsPerTip: 9,
     sway: 0.09,
   },
   kuromatsu: {
@@ -158,8 +158,8 @@ export const TREE_SPECIES = {
     bark: 0x3a3029,
     leafA: 0x1e3826,
     leafB: 0x3b5a33,
-    cardSize: 0.72,
-    cardsPerTip: 9,
+    cardSize: 0.86,
+    cardsPerTip: 6,
     sway: 0.05,
   },
   bamboo: {
@@ -170,8 +170,8 @@ export const TREE_SPECIES = {
     bark: 0x7f9a4c,
     leafA: 0x557f34,
     leafB: 0xa2bd5c,
-    cardSize: 0.85,
-    cardsPerTip: 5,
+    cardSize: 1.0,
+    cardsPerTip: 3,
     sway: 0.22,
   },
 }
@@ -844,9 +844,9 @@ export function createNaniteForest({
   sunNode,
   daylightNode,
   windNode = null,
-  lodPixels = [125, 50, 15],
-  cullPixels = 0.9,
-  shadowProxyRange = 150,
+  lodPixels = [165, 64, 20],
+  cullPixels = 1.2,
+  shadowProxyRange = 125,
   cellSize = 36,
   castShadow = true,
 }) {
@@ -943,6 +943,10 @@ export function createNaniteForest({
   }
 
   const stats = { instances: instances.length, visible: 0, triangles: 0, lod: [0, 0, 0, 0], clusters: cellList.length }
+  const lastCamPos = new T.Vector3(Infinity, Infinity, Infinity)
+  const lastCamDir = new T.Vector3()
+  const curCamDir = new T.Vector3()
+  let lastViewportH = 0
 
   function pickLod(px, last) {
     for (let l = 0; l < 3; l++) {
@@ -952,9 +956,23 @@ export function createNaniteForest({
     return 3
   }
 
-  function update(camera, viewportHeight = 900) {
+  function update(camera, viewportHeight = 900, force = false) {
     if (!group.visible) return stats
     camera.updateMatrixWorld()
+    camera.getWorldDirection(curCamDir)
+    // Skip CPU re-binning & GPU instance buffer uploads when camera is stationary!
+    if (
+      !force &&
+      viewportHeight === lastViewportH &&
+      camera.position.distanceToSquared(lastCamPos) < 0.06 &&
+      curCamDir.dot(lastCamDir) > 0.9992
+    ) {
+      return stats
+    }
+    lastCamPos.copy(camera.position)
+    lastCamDir.copy(curCamDir)
+    lastViewportH = viewportHeight
+
     _projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     _frustum.setFromProjectionMatrix(_projView)
     const projScale = viewportHeight / (2 * Math.tan(T.MathUtils.degToRad(camera.fov ?? 56) * 0.5))

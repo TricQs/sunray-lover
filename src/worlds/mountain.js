@@ -177,8 +177,8 @@ export function buildMountainWorld() {
     clockNode: clock,
     sunNode: sun,
     daylightNode: daylight,
-    lodPixels: [125, 50, 15],
-    shadowProxyRange: 155,
+    lodPixels: [165, 64, 20],
+    shadowProxyRange: 130,
     cellSize: 38,
   })
   colliders.push(...naniteForest.colliders)

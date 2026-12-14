@@ -727,8 +727,8 @@ export function buildVillageWorld() {
     clockNode: clock,
     sunNode: sun,
     daylightNode: daylight,
-    lodPixels: [120, 48, 15],
-    shadowProxyRange: 145,
+    lodPixels: [160, 62, 20],
+    shadowProxyRange: 120,
     cellSize: 34,
   })
   colliders.push(...naniteForest.colliders)

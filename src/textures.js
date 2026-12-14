@@ -67,9 +67,11 @@ let cached = null
 
 export function getTextures() {
   if (cached) return cached
+  const store = {}
+  const lazy = (key, fn) => () => (store[key] ??= fn())
 
   // 1) Japanese Kawara dark curved clay roof tiles (overlapping concave ribs)
-  const kawara = makePbrPair(
+  const getKawara = lazy('kawara', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(101)
@@ -91,28 +93,25 @@ export function getTextures() {
           g.addColorStop(1, `hsl(215 12% ${base - 9}%)`)
           ctx.fillStyle = g
           ctx.fillRect(x, y, cw, rh)
-          // Overlapping drip edge shadow + subtle clay sheen
           ctx.fillStyle = 'rgba(8,10,14,0.52)'
           ctx.fillRect(x, y + rh - 5, cw, 5)
           ctx.fillStyle = 'rgba(210,222,238,0.1)'
           ctx.fillRect(x + cw * 0.2, y + 2, cw * 0.35, 2.5)
         }
       }
-      // Subtle moss & weather grain
       for (let i = 0; i < 1200; i++) {
         ctx.fillStyle = `rgba(180,190,200,${0.03 + rand() * 0.05})`
         ctx.fillRect(rand() * s, rand() * s, 2 + rand() * 4, 2 + rand() * 4)
       }
     },
     { repeat: [3, 2], normalStrength: 3.2 },
-  )
+  ))
 
   // 2) Kyoto Machiya wall (white shikkui lime plaster + dark yakisugi timber lattice & cedar base)
-  const machiyaWall = makePbrPair(
+  const getMachiyaWall = lazy('machiyaWall', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(202)
-      // Upper crisp warm shikkui lime plaster
       ctx.fillStyle = '#ece5d6'
       ctx.fillRect(0, 0, s, s)
       for (let i = 0; i < 2400; i++) {
@@ -120,7 +119,6 @@ export function getTextures() {
         ctx.fillStyle = `hsla(38, 18%, ${l}%, 0.32)`
         ctx.fillRect(rand() * s, rand() * s, 2 + rand() * 7, 2 + rand() * 5)
       }
-      // Lower charred cedar (yakisugi) vertical siding planks (bottom 42%)
       const baseTop = s * 0.56
       ctx.fillStyle = '#2d221b'
       ctx.fillRect(0, baseTop, s, s - baseTop)
@@ -136,24 +134,22 @@ export function getTextures() {
           ctx.fillRect(x + 2 + rand() * (pw - 4), baseTop, 1.5, s - baseTop)
         }
       }
-      // Exposed dark structural cedar beams (hashira & nageshi)
       ctx.fillStyle = '#33241a'
       ctx.fillRect(0, 0, s, 16)
       ctx.fillRect(0, baseTop - 10, s, 14)
       ctx.fillRect(0, 0, 16, s)
       ctx.fillRect(s - 16, 0, 16, s)
       ctx.fillRect(s * 0.5 - 7, 0, 14, baseTop)
-      // Fine wooden koushi window bars detail on upper bay
       ctx.fillStyle = '#3c2a1d'
       for (let k = 0; k < 7; k++) {
         ctx.fillRect(s * 0.1 + k * (s * 0.045), s * 0.14, 3.5, s * 0.32)
       }
     },
     { repeat: [1, 1], normalStrength: 2.5 },
-  )
+  ))
 
   // 3) Japanese Shoji paper sliding screens (albedo + warm glowing dusk/night emissive)
-  const buildShojiPair = () => {
+  const getShoji = lazy('shoji', () => {
     const cols = 4
     const rows = 6
     const drawFrame = (ctx, s, bg, bar) => {
@@ -174,7 +170,6 @@ export function getTextures() {
       (ctx, s) => {
         const rand = random(240)
         drawFrame(ctx, s, '#f2e8d4', '#4d3524')
-        // Delicate translucent washi paper fibers
         for (let i = 0; i < 650; i++) {
           ctx.fillStyle = `rgba(255,244,224,${0.08 + rand() * 0.14})`
           ctx.fillRect(rand() * s, rand() * s, 3 + rand() * 10, 1.5)
@@ -195,17 +190,15 @@ export function getTextures() {
       { repeat: [1, 1], srgb: true },
     )
     return { map: albedo.map, normal: albedo.normal, emissive }
-  }
-  const shoji = buildShojiPair()
+  })
 
   // 4) Traditional Tatami woven igusa rush mats with dark indigo/forest brocade borders (heri)
-  const tatami = makePbrPair(
+  const getTatami = lazy('tatami', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(260)
       ctx.fillStyle = '#c8be8d'
       ctx.fillRect(0, 0, s, s)
-      // Two side-by-side mats per tile with perpendicular rush weave for authentic light sheen!
       const drawWeave = (x, y, w, h, horizontal) => {
         ctx.fillStyle = horizontal ? '#cabf8d' : '#c2b886'
         ctx.fillRect(x, y, w, h)
@@ -223,7 +216,6 @@ export function getTextures() {
             ctx.fillRect(xx, y, 1.5, h)
           }
         }
-        // Dark indigo/charcoal brocade border (heri)
         ctx.strokeStyle = '#26323c'
         ctx.lineWidth = 10
         ctx.strokeRect(x + 5, y + 5, w - 10, h - 10)
@@ -236,10 +228,10 @@ export function getTextures() {
       drawWeave(s * 0.5, s * 0.5, s * 0.5, s * 0.5, false)
     },
     { repeat: [3, 2], normalStrength: 2.0 },
-  )
+  ))
 
-  // 5) Hinoki Japanese pale golden cypress wood paneling (Onsen / Washitsu / Engawa)
-  const hinoki = makePbrPair(
+  // 5) Hinoki Japanese pale golden cypress wood paneling
+  const getHinoki = lazy('hinoki', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(280)
@@ -261,10 +253,10 @@ export function getTextures() {
       }
     },
     { repeat: [3, 2], normalStrength: 1.9 },
-  )
+  ))
 
-  // 6) Yakisugi charred dark Japanese cedar planks (beams, attic, accent siding)
-  const yakisugi = makePbrPair(
+  // 6) Yakisugi charred dark Japanese cedar planks
+  const getYakisugi = lazy('yakisugi', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(295)
@@ -286,14 +278,13 @@ export function getTextures() {
       }
     },
     { repeat: [3, 3], normalStrength: 2.6 },
-  )
+  ))
 
   // 7) Kyoto mossy granite flagstone path (ishidatami)
-  const jpStone = makePbrPair(
+  const getJpStone = lazy('jpStone', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(303)
-      // Mossy mortar joints
       ctx.fillStyle = '#47523a'
       ctx.fillRect(0, 0, s, s)
       const rows = 8
@@ -309,7 +300,6 @@ export function getTextures() {
           ctx.beginPath()
           ctx.roundRect(x + 4, y + 4, cw - 8, rh - 8, 6)
           ctx.fill()
-          // Subtle granite speckles
           for (let sp = 0; sp < 14; sp++) {
             ctx.fillStyle = `rgba(40,42,40,${0.08 + rand() * 0.12})`
             ctx.fillRect(x + 7 + rand() * (cw - 14), y + 7 + rand() * (rh - 14), 3, 3)
@@ -318,10 +308,10 @@ export function getTextures() {
       }
     },
     { repeat: [3, 18], normalStrength: 3.1 },
-  )
+  ))
 
-  // 8) Dark volcanic Onsen slate stone tiles (Japanese Bathroom)
-  const slateTile = makePbrPair(
+  // 8) Dark volcanic Onsen slate stone tiles
+  const getSlateTile = lazy('slateTile', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(340)
@@ -344,9 +334,9 @@ export function getTextures() {
       }
     },
     { repeat: [4, 4], normalStrength: 2.2 },
-  )
+  ))
 
-  // 9) Modern Glass & Limestone Skyscrapers (512x512 crisp mullions + warm night windows + normal map)
+  // 9) Modern Glass & Limestone Skyscrapers
   const buildSkyscraperPair = (seed, style) => {
     const rand = random(seed)
     const cols = style === 'glass' ? 12 : 8
@@ -373,13 +363,11 @@ export function getTextures() {
               g.addColorStop(1, `hsl(${hue} 22% ${12 + v * 9}%)`)
               ctx.fillStyle = g
               ctx.fillRect(x + 2, y + 3, cw - 4, rh - 6)
-              // Brushed steel mullions & floor spandrel
               ctx.fillStyle = '#475968'
               ctx.fillRect(x, y, cw, 4)
               ctx.fillStyle = '#18222b'
               ctx.fillRect(x, y, 2.4, rh)
             } else {
-              // Limestone piers with carved cornices and recessed windows
               ctx.fillStyle = `hsl(34 13% ${55 + v * 11}%)`
               ctx.fillRect(x, y, cw, rh)
               ctx.fillStyle = 'rgba(255,248,236,0.16)'
@@ -422,11 +410,11 @@ export function getTextures() {
 
     return { albedo: pbr.map, normal: pbr.normal, emissive }
   }
-  const glassTower = buildSkyscraperPair(404, 'glass')
-  const stoneTower = buildSkyscraperPair(505, 'stone')
+  const getGlassTower = lazy('glassTower', () => buildSkyscraperPair(404, 'glass'))
+  const getStoneTower = lazy('stoneTower', () => buildSkyscraperPair(505, 'stone'))
 
-  // 10) Urban boulevard asphalt with fine aggregate grain & crisp markings
-  const asphalt = makePbrPair(
+  // 10) Urban boulevard asphalt
+  const getAsphalt = lazy('asphalt', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(606)
@@ -437,11 +425,9 @@ export function getTextures() {
         ctx.fillStyle = `rgb(${g},${g + 1},${g + 3})`
         ctx.fillRect(rand() * s, rand() * s, 2.5, 2.5)
       }
-      // Subtle tire-wear longitudinal tracks
       ctx.fillStyle = 'rgba(18,20,24,0.22)'
       ctx.fillRect(s * 0.22, 0, s * 0.14, s)
       ctx.fillRect(s * 0.64, 0, s * 0.14, s)
-      // Double gold center & crisp edge stripes
       ctx.fillStyle = 'rgba(225,188,108,0.68)'
       ctx.fillRect(s * 0.484, 0, 5, s)
       ctx.fillRect(s * 0.506, 0, 5, s)
@@ -450,10 +436,10 @@ export function getTextures() {
       ctx.fillRect(s - 21, 0, 5, s)
     },
     { repeat: [1, 18], normalStrength: 1.7 },
-  )
+  ))
 
-  // 11) Warm honey-oak hardwood planks (Engawa / Bedroom / Living transitions)
-  const hardwood = makePbrPair(
+  // 11) Warm honey-oak hardwood planks
+  const getHardwood = lazy('hardwood', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(808)
@@ -482,10 +468,10 @@ export function getTextures() {
       }
     },
     { repeat: [4, 4], normalStrength: 2.3 },
-  )
+  ))
 
   // 12) Aged rustic pine attic floorboards
-  const atticWood = makePbrPair(
+  const getAtticWood = lazy('atticWood', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(909)
@@ -507,10 +493,10 @@ export function getTextures() {
       }
     },
     { repeat: [4, 4], normalStrength: 2.5 },
-  )
+  ))
 
   // 13) Warm Japanese shikkui lime plaster wall
-  const plaster = makePbrPair(
+  const getPlaster = lazy('plaster', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(1313)
@@ -523,10 +509,10 @@ export function getTextures() {
       }
     },
     { repeat: [3, 2], normalStrength: 1.4 },
-  )
+  ))
 
-  // 14) Architectural poured concrete & cellar stone
-  const concrete = makePbrPair(
+  // 14) Architectural poured concrete
+  const getConcrete = lazy('concrete', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(1212)
@@ -542,10 +528,10 @@ export function getTextures() {
       ctx.fillRect(s * 0.5, 0, 3, s)
     },
     { repeat: [4, 4], normalStrength: 2.0 },
-  )
+  ))
 
   // 15) Weathered warm brick
-  const brick = makePbrPair(
+  const getBrick = lazy('brick', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(1111)
@@ -567,10 +553,10 @@ export function getTextures() {
       }
     },
     { repeat: [4, 2], normalStrength: 2.8 },
-  )
+  ))
 
-  // 16) Woven textile rug (Indigo-accented Japanese living / lounge rug)
-  const rug = makePbrPair(
+  // 16) Woven textile rug
+  const getRug = lazy('rug', () => makePbrPair(
     256,
     (ctx, s) => {
       const rand = random(1414)
@@ -589,10 +575,10 @@ export function getTextures() {
       ctx.strokeRect(16, 16, s - 32, s - 32)
     },
     { repeat: [1, 1], normalStrength: 1.6 },
-  )
+  ))
 
-  // 17) Alpine rock / granite normal + detail texture for Mountain cliffs & boulders
-  const granite = makePbrPair(
+  // 17) Alpine rock / granite
+  const getGranite = lazy('granite', () => makePbrPair(
     512,
     (ctx, s) => {
       const rand = random(1515)
@@ -615,32 +601,31 @@ export function getTextures() {
       }
     },
     { repeat: [6, 6], normalStrength: 3.0 },
-  )
+  ))
 
   cached = {
-    kawara,
-    machiyaWall,
-    shoji,
-    tatami,
-    hinoki,
-    yakisugi,
-    jpStone,
-    slateTile,
-    glassTower,
-    stoneTower,
-    asphalt,
-    hardwood,
-    atticWood,
-    plaster,
-    concrete,
-    brick,
-    rug,
-    granite,
-    // Backward-compatible aliases
-    roof: kawara.map,
-    villageWall: machiyaWall.map,
-    cobble: jpStone.map,
-    tile: slateTile.map,
+    get kawara() { return getKawara() },
+    get machiyaWall() { return getMachiyaWall() },
+    get shoji() { return getShoji() },
+    get tatami() { return getTatami() },
+    get hinoki() { return getHinoki() },
+    get yakisugi() { return getYakisugi() },
+    get jpStone() { return getJpStone() },
+    get slateTile() { return getSlateTile() },
+    get glassTower() { return getGlassTower() },
+    get stoneTower() { return getStoneTower() },
+    get asphalt() { return getAsphalt() },
+    get hardwood() { return getHardwood() },
+    get atticWood() { return getAtticWood() },
+    get plaster() { return getPlaster() },
+    get concrete() { return getConcrete() },
+    get brick() { return getBrick() },
+    get rug() { return getRug() },
+    get granite() { return getGranite() },
+    get roof() { return getKawara().map },
+    get villageWall() { return getMachiyaWall().map },
+    get cobble() { return getJpStone().map },
+    get tile() { return getSlateTile().map },
   }
   return cached
 }

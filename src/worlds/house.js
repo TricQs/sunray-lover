@@ -1,8 +1,12 @@
 import * as T from 'three/webgpu'
 import {
+  positionLocal,
   positionWorld,
   cameraPosition,
+  instanceIndex,
+  hash,
   uv,
+  vec3,
   mix,
   smoothstep,
   color,
@@ -819,6 +823,8 @@ export function buildHouseWorld() {
     spot.target.position.set(tx, ty, tz)
     spot.castShadow = true
     spot.shadow.mapSize.set(512, 512)
+    spot.shadow.autoUpdate = false
+    spot.shadow.needsUpdate = true
     spot.shadow.camera.near = 0.25
     spot.shadow.camera.far = distance
     spot.shadow.bias = -0.0012
@@ -830,7 +836,7 @@ export function buildHouseWorld() {
     fill.position.set(x, y - 0.15, z)
     root.add(fill)
 
-    roomLights.push({ spot, fill, floorY, daySpot, nightSpot, dayFill, nightFill })
+    roomLights.push({ spot, fill, floorY, daySpot, nightSpot, dayFill, nightFill, baked: false })
   }
 
   // =========================================================================
@@ -992,7 +998,7 @@ export function buildHouseWorld() {
     waveStrength: 0.28,
     reflectStrength: 0.88,
     glitterStrength: 0.9,
-    resolutionScale: 0.3,
+    resolutionScale: 0.24,
     opacity: 0.9,
   })
   // Bamboo water spout (kakehi) pouring into the hinoki bath
@@ -1225,7 +1231,7 @@ export function buildHouseWorld() {
     waveStrength: 0.35,
     reflectStrength: 0.9,
     glitterStrength: 1.0,
-    resolutionScale: 0.3,
+    resolutionScale: 0.24,
     opacity: 0.92,
   })
 
@@ -1273,22 +1279,27 @@ export function buildHouseWorld() {
     clockNode: clock,
     sunNode: sun,
     daylightNode: daylight,
-    lodPixels: [110, 44, 14],
-    shadowProxyRange: 65,
+    lodPixels: [145, 56, 18],
+    shadowProxyRange: 55,
     cellSize: 28,
   })
 
   // =========================================================================
-  // 7) FLOATING GOLDEN DUST MOTES & ONSEN STEAM WISPS
+  // 7) GPU-ANIMATED GOLDEN INDOOR DUST MOTES (0.00ms/frame CPU overhead!) & ONSEN STEAM
   // =========================================================================
-  const moteCount = 260
-  const moteGeo = new T.CircleGeometry(0.014, 8)
+  const moteCount = 240
+  const moteGeo = new T.CircleGeometry(0.014, 7)
   const moteMat = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     blending: T.AdditiveBlending,
     side: T.DoubleSide,
   })
+  const mSeed = hash(instanceIndex.add(101))
+  const mPhase = mSeed.mul(6.2831).add(clock.mul(mSeed.mul(0.45).add(0.32)))
+  moteMat.positionNode = positionLocal.add(
+    vec3(mPhase.mul(0.7).sin().mul(0.22), mPhase.mul(0.55).cos().mul(0.16), mPhase.mul(0.63).cos().mul(0.22)),
+  )
   const moteDist = cameraPosition.sub(positionWorld).length()
   const moteAlpha = float(0.28)
     .mul(smoothstep(1.2, 3.0, moteDist))
@@ -1296,7 +1307,7 @@ export function buildHouseWorld() {
   moteMat.colorNode = mix(warmth, color(0xfff1cc), 0.4).mul(moteAlpha)
   moteMat.opacityNode = moteAlpha
   const motes = new T.InstancedMesh(moteGeo, moteMat, moteCount)
-  const moteData = []
+  const initMote = new T.Object3D()
   for (let i = 0; i < moteCount; i++) {
     const mx = (rand() - 0.5) * 18.2
     const mz = (rand() - 0.5) * 12.2
@@ -1309,8 +1320,12 @@ export function buildHouseWorld() {
           : levelPick === 3
             ? UPPER_Y + 0.5 + rand() * 2.6
             : ATTIC_Y + 0.6 + rand() * 3.6
-    moteData.push({ x: mx, y: my, z: mz, phase: rand() * Math.PI * 2, speed: 0.35 + rand() * 0.5 })
+    initMote.position.set(mx, my, mz)
+    initMote.rotation.set(rand() * 3, rand() * 6, 0)
+    initMote.updateMatrix()
+    motes.setMatrixAt(i, initMote.matrix)
   }
+  motes.instanceMatrix.needsUpdate = true
   root.add(motes)
 
   // Soft Gaussian-faded rising Onsen steam wisps above the Hinoki soaking bath (zero hard polygon edges!)
@@ -1469,52 +1484,45 @@ export function buildHouseWorld() {
     // Only the camera's current floor activates shadow-mapped SpotLights to prevent cross-floor
     // bleed and keep GPU shadow cost tiny (1–2 lightweight 512x512 maps/frame).
     const lv = lamps.value
+    const camX = camera ? camera.position.x : -5
     const camY = camera ? camera.position.y : 1.7
-    // Only render water planar reflectors on floors where they are visible (huge WebGPU FPS boost!)
-    bathWater.mesh.visible = camY > -0.6 && camY < 3.4
-    koiPond.mesh.visible = camY > -0.6 && camY < 6.8
+    // Only render water planar reflector in the room that actually sees it (0 reflectors in Attic/Basement!)
+    const inBathroom = camX > 1.8 && camY > -0.6 && camY < 3.4
+    bathWater.mesh.visible = inBathroom
+    steamMesh.visible = inBathroom
+    koiPond.mesh.visible = camX < 3.8 && camY > -0.6 && camY < 6.8
     for (const rl of roomLights) {
       const sameFloor = Math.abs(camY - (rl.floorY + 1.6)) < 2.9
       rl.spot.visible = sameFloor
       rl.fill.visible = sameFloor
       if (sameFloor) {
+        if (!rl.baked) {
+          rl.spot.shadow.needsUpdate = true
+          rl.baked = true
+        }
         rl.spot.intensity = T.MathUtils.lerp(rl.daySpot, rl.nightSpot, lv)
         rl.fill.intensity = T.MathUtils.lerp(rl.dayFill, rl.nightFill, lv)
       }
     }
 
-    // Gentle golden indoor dust motes
-    for (let i = 0; i < moteCount; i++) {
-      const m = moteData[i]
-      const ph = m.phase + elapsed * m.speed
-      mDummy.position.set(
-        m.x + Math.sin(ph * 0.7) * 0.22,
-        m.y + Math.cos(ph * 0.55) * 0.16,
-        m.z + Math.cos(ph * 0.63) * 0.22,
-      )
-      mDummy.rotation.set(ph * 0.4, ph * 0.6, 0)
-      mDummy.scale.setScalar(1)
-      mDummy.updateMatrix()
-      motes.setMatrixAt(i, mDummy.matrix)
+    // Soft rising Onsen steam wisps (only updated while viewing the Bathroom)
+    if (steamMesh.visible) {
+      for (let i = 0; i < steamCount; i++) {
+        const st = steamData[i]
+        const u = (st.phase + elapsed * st.speed) % 1
+        mDummy.position.set(
+          tubX + st.ox + Math.sin(elapsed * 0.8 + i) * 0.16,
+          0.72 + u * 1.45,
+          tubZ + st.oz + Math.cos(elapsed * 0.7 + i) * 0.16,
+        )
+        if (camera) mDummy.quaternion.copy(camera.quaternion)
+        const s = Math.sin(u * Math.PI) * (0.75 + u * 0.75)
+        mDummy.scale.setScalar(Math.max(0.01, s))
+        mDummy.updateMatrix()
+        steamMesh.setMatrixAt(i, mDummy.matrix)
+      }
+      steamMesh.instanceMatrix.needsUpdate = true
     }
-    motes.instanceMatrix.needsUpdate = true
-
-    // Soft rising Onsen steam wisps over the hinoki bath
-    for (let i = 0; i < steamCount; i++) {
-      const st = steamData[i]
-      const u = (st.phase + elapsed * st.speed) % 1
-      mDummy.position.set(
-        tubX + st.ox + Math.sin(elapsed * 0.8 + i) * 0.16,
-        0.72 + u * 1.45,
-        tubZ + st.oz + Math.cos(elapsed * 0.7 + i) * 0.16,
-      )
-      if (camera) mDummy.quaternion.copy(camera.quaternion)
-      const s = Math.sin(u * Math.PI) * (0.75 + u * 0.75)
-      mDummy.scale.setScalar(Math.max(0.01, s))
-      mDummy.updateMatrix()
-      steamMesh.setMatrixAt(i, mDummy.matrix)
-    }
-    steamMesh.instanceMatrix.needsUpdate = true
   }
 
   return {

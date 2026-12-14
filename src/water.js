@@ -139,7 +139,7 @@ export function createReflectiveWater(
     waveStrength = 0.72,
     reflectStrength = 0.72,
     glitterStrength = 1.0,
-    resolutionScale = 0.45,
+    resolutionScale = 0.3,
     depthFunc = null,
     worldSize = 380,
     foamStrength = 0.34,

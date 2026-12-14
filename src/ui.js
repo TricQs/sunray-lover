@@ -33,7 +33,7 @@ export function createUI({
       ${worlds
         .map(
           (w) =>
-            `<button class="world-btn" data-world="${w.id}" aria-pressed="${w === initialWorld}">${w.label}</button>`,
+            `<button class="world-btn" data-world="${w.id}" aria-pressed="${w.id === initialWorld.id}">${w.label}</button>`,
         )
         .join('')}
     </div>
@@ -214,14 +214,14 @@ export function createUI({
   topLeft.querySelectorAll('[data-world]').forEach((btn) => {
     btn.onclick = () => {
       const id = btn.dataset.world
+      if (currentWorld && currentWorld.id === id) return
       const w = worlds.find((item) => item.id === id)
-      if (!w || w === currentWorld) return
-      currentWorld = w
-      onSelectWorld(w)
+      if (!w) return
+      currentWorld = onSelectWorld(w) || w
       topLeft
         .querySelectorAll('[data-world]')
         .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.world === id)))
-      renderVistas(w)
+      renderVistas(currentWorld)
       syncCameraUi()
     }
   })
