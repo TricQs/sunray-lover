@@ -8,7 +8,11 @@ import { createWorldBeams } from '../src/godrays.js'
 import { createCameraController } from '../src/camera.js'
 import { resolveCollisions, isPointInsideCollider } from '../src/collision.js'
 import { buildMountainWorld, getMountainHeight } from '../src/worlds/mountain.js'
-import { buildVillageWorld, getVillageHeight } from '../src/worlds/village.js'
+import {
+  buildVillageWorld,
+  getVillageHeight,
+  getVillageTerrainHeight,
+} from '../src/worlds/village.js'
 import { buildCityWorld, getCityHeight } from '../src/worlds/city.js'
 import { buildHouseWorld } from '../src/worlds/house.js'
 
@@ -93,6 +97,12 @@ test('outdoor worlds (Mountain, Japanese Village, City) build Nanite forests, re
 
   assert.ok(getMountainHeight(-100, -60) > 25)
   assert.ok(getVillageHeight(4, -66) > getVillageHeight(0, -4))
+  // Village arched Taiko-bashi bridge: walking at river center rides high over the bridge deck (> 4.0m)
+  // while the terrain/riverbed underneath stays deep below water (< 0.5m) with no road underneath!
+  const bx = Math.sin(-4 * 0.03) * 10
+  const bz = -4 + Math.sin(bx * 0.038) * 8.5
+  assert.ok(getVillageHeight(bx, bz) > 4.0, 'Walk mode must ride over the arched Taiko-bashi bridge deck')
+  assert.ok(getVillageTerrainHeight(bx, bz) < 0.5, 'Riverbed underneath bridge must stay open and deep')
   assert.equal(getCityHeight(0, 60), 0)
   assert.ok(getCityHeight(0, 0) < 0)
 })
@@ -134,10 +144,26 @@ test('Japanese indoor House connects 5 rooms with real Shadow-Mapped occlusion l
     }
   }
 
-  // Multi-story stairs smoothly connect Basement (-3.4) -> Ground (0) -> Bedroom (3.6) -> Attic (7.0)
-  assert.ok(house.getHeight(-8.5, 4.2, -1.7) > -3.4 && house.getHeight(-8.5, 4.2, -1.7) < 0)
-  assert.ok(house.getHeight(1.3, 4.2, 1.5) > 0 && house.getHeight(1.3, 4.2, 1.5) < 3.6)
-  assert.ok(house.getHeight(-8.5, 4.2, 5.2) > 3.6 && house.getHeight(-8.5, 4.2, 5.2) < 7.0)
+  // End-to-end Walk simulation up ALL 3 staircases into the open center of every upper floor!
+  const walkUpStairs = (x, startFloorY, expectedEndFloorY) => {
+    const p = new T.Vector3(x, startFloorY + 1.62, 5.8)
+    for (let step = 0; step < 65; step++) {
+      p.z -= 0.09
+      const blocked = resolveCollisions(p, house.colliders, { radius: 0.36, eyeHeight: 1.62 })
+      house.clampWalk(p)
+      const gY = house.getHeight(p.x, p.z, p.y - 1.62)
+      p.y = gY + 1.62
+      assert.equal(blocked, false, `Staircase at x=${x} should not block player at z=${p.z.toFixed(2)}`)
+    }
+    assert.ok(p.z < 0.5, `Player should step cleanly out into the upper room (z=${p.z.toFixed(2)})`)
+    assert.ok(
+      Math.abs(p.y - 1.62 - expectedEndFloorY) < 0.05,
+      `Player should land on floor ${expectedEndFloorY}, got ${(p.y - 1.62).toFixed(2)}`,
+    )
+  }
+  walkUpStairs(-8.5, -3.4, 0.0)  // Basement -> Living Room
+  walkUpStairs(1.3, 0.0, 3.6)    // Living Room -> Bedroom
+  walkUpStairs(-8.5, 3.6, 7.0)   // Bedroom -> Attic
 
   // Partition wall blocks walking through solid wall at z=0, while doorway at z=4.1 stays passable
   const wallHit = new T.Vector3(2.9, 1.62, 0)

@@ -329,11 +329,11 @@ export function buildHouseWorld() {
     GROUND_Y,
     0.24,
     hardwoodMat,
-    { x0: -9.6, x1: -7.4, z0: 1.8, z1: 6.6 },
+    { x0: -9.6, x1: -7.4, z0: 1.2, z1: 5.5 },
     addBox,
   )
-  // Tatami floor area in Living Room (leaving sunlit hardwood Engawa strip along -Z windows!)
-  addBox(9.8, 0.03, 9.6, -2.2, GROUND_Y + 0.015, 0.8, tatamiMat, { cast: false })
+  // Tatami floor area in Living Room (leaving sunlit hardwood Engawa along -Z & clear stairwells!)
+  addBox(9.6, 0.03, 9.6, -2.3, GROUND_Y + 0.015, 0.8, tatamiMat, { cast: false })
   // Onsen Bathroom dark slate stone tile floor (X: 3..9.9, Z: -6.9..6.9)
   addBox(6.9, 0.03, 13.8, 6.45, GROUND_Y + 0.015, 0, slateMat, { cast: false })
 
@@ -342,15 +342,16 @@ export function buildHouseWorld() {
     UPPER_Y,
     0.24,
     hinokiMat,
-    { x0: 0.2, x1: 2.4, z0: 1.8, z1: 6.6 },
+    { x0: 0.2, x1: 2.4, z0: 1.2, z1: 5.5 },
     addBox,
   )
-  addBox(12.2, 0.03, 9.8, 1.4, UPPER_Y + 0.015, -0.4, tatamiMat, { cast: false })
+  // Bedroom Tatami placed cleanly to the right of the stairwell opening (X: 2.6..8.8) — ZERO lid over stairs!
+  addBox(6.2, 0.03, 8.8, 5.7, UPPER_Y + 0.015, -0.3, tatamiMat, { cast: false })
   addSlabWithCutout(
     UPPER_Y - 0.24,
     0.04,
     plasterMat,
-    { x0: 0.2, x1: 2.4, z0: 1.8, z1: 6.6 },
+    { x0: 0.2, x1: 2.4, z0: 1.2, z1: 5.5 },
     addBox,
   )
 
@@ -359,14 +360,14 @@ export function buildHouseWorld() {
     ATTIC_Y,
     0.24,
     atticFloorMat,
-    { x0: -9.6, x1: -7.4, z0: 1.8, z1: 6.6 },
+    { x0: -9.6, x1: -7.4, z0: 1.2, z1: 5.5 },
     addBox,
   )
   addSlabWithCutout(
     ATTIC_Y - 0.24,
     0.04,
     plasterMat,
-    { x0: -9.6, x1: -7.4, z0: 1.8, z1: 6.6 },
+    { x0: -9.6, x1: -7.4, z0: 1.2, z1: 5.5 },
     addBox,
   )
 
@@ -774,24 +775,24 @@ export function buildHouseWorld() {
   }
 
   // =========================================================================
-  // 3) CONNECTED STAIRCASES + SOLID GUARDRAIL COLLIDERS
+  // 3) CONNECTED STAIRCASES (climb forward z: 5.2 -> 1.2 into open room center!)
   // =========================================================================
-  addStaircase({ xCenter: -8.5, width: 1.9, zStart: 2.0, zEnd: 6.4, yStart: BASEMENT_Y, yEnd: GROUND_Y, steps: 14, woodMat: darkWoodMat, railMat: ironMat, addBox })
-  addStaircase({ xCenter: 1.3, width: 1.9, zStart: 2.0, zEnd: 6.4, yStart: GROUND_Y, yEnd: UPPER_Y, steps: 15, woodMat: warmCedarMat, railMat: darkWoodMat, addBox })
-  addStaircase({ xCenter: -8.5, width: 1.9, zStart: 2.0, zEnd: 6.4, yStart: UPPER_Y, yEnd: ATTIC_Y, steps: 14, woodMat: darkWoodMat, railMat: darkWoodMat, addBox })
+  addStaircase({ xCenter: -8.5, width: 1.9, zStart: 5.2, zEnd: 1.2, yStart: BASEMENT_Y, yEnd: GROUND_Y, steps: 14, woodMat: darkWoodMat, railMat: ironMat, addBox })
+  addStaircase({ xCenter: 1.3, width: 1.9, zStart: 5.2, zEnd: 1.2, yStart: GROUND_Y, yEnd: UPPER_Y, steps: 15, woodMat: warmCedarMat, railMat: darkWoodMat, addBox })
+  addStaircase({ xCenter: -8.5, width: 1.9, zStart: 5.2, zEnd: 1.2, yStart: UPPER_Y, yEnd: ATTIC_Y, steps: 14, woodMat: darkWoodMat, railMat: darkWoodMat, addBox })
 
-  // Ground Floor Basement-stairwell side guardrail (entry at Z = 6.5 stays open)
-  addBox(0.08, 0.95, 4.8, -7.36, GROUND_Y + 0.48, 4.2, darkWoodMat, { solid: true })
-  addBox(2.3, 0.95, 0.08, -8.5, GROUND_Y + 0.48, 1.78, darkWoodMat, { solid: true })
+  // Ground Floor Basement-stairwell drop guardrails (top exit at Z <= 1.2 stays 100% OPEN!)
+  addBox(0.08, 0.95, 4.3, -7.36, GROUND_Y + 0.48, 3.35, darkWoodMat, { solid: true })
+  addBox(2.3, 0.95, 0.08, -8.5, GROUND_Y + 0.48, 5.54, darkWoodMat, { solid: true })
 
-  // Upper Floor Ground->Upper stairwell side guardrail (exit at Z = 6.5 stays open)
-  addBox(0.08, 0.95, 4.8, 0.16, UPPER_Y + 0.48, 4.2, darkWoodMat, { solid: true })
-  addBox(2.3, 0.95, 0.08, 1.3, UPPER_Y + 0.48, 1.78, darkWoodMat, { solid: true })
-  addBox(0.08, 0.95, 4.8, 2.44, UPPER_Y + 0.48, 4.2, darkWoodMat, { solid: true })
+  // Upper Floor Ground->Upper stairwell drop guardrails (top exit at Z <= 1.2 stays 100% OPEN!)
+  addBox(0.08, 0.95, 4.3, 0.16, UPPER_Y + 0.48, 3.35, darkWoodMat, { solid: true })
+  addBox(2.3, 0.95, 0.08, 1.3, UPPER_Y + 0.48, 5.54, darkWoodMat, { solid: true })
+  addBox(0.08, 0.95, 4.3, 2.44, UPPER_Y + 0.48, 3.35, darkWoodMat, { solid: true })
 
-  // Attic stairwell side guardrail
-  addBox(0.08, 0.95, 4.8, -7.36, ATTIC_Y + 0.48, 4.2, darkWoodMat, { solid: true })
-  addBox(2.3, 0.95, 0.08, -8.5, ATTIC_Y + 0.48, 1.78, darkWoodMat, { solid: true })
+  // Attic stairwell drop guardrails (top exit at Z <= 1.2 stays 100% OPEN!)
+  addBox(0.08, 0.95, 4.3, -7.36, ATTIC_Y + 0.48, 3.35, darkWoodMat, { solid: true })
+  addBox(2.3, 0.95, 0.08, -8.5, ATTIC_Y + 0.48, 5.54, darkWoodMat, { solid: true })
 
   // =========================================================================
   // 4) REAL SHADOW-MAPPED OCCLUSION INTERIOR LIGHTING (1 SpotLight + soft bounce per room)
@@ -919,13 +920,13 @@ export function buildHouseWorld() {
   addBox(1.45, 0.72, 0.52, -3.4, 0.56, 6.32, ironMat)
   addBox(1.15, 0.22, 0.28, -3.4, 0.42, 6.26, fireGlowMat, { cast: false })
   addBox(2.9, 0.1, 0.76, -3.4, 1.28, 6.52, warmCedarMat)
-  addBox(2.2, 2.75, 0.44, -0.5, 1.38, 6.62, warmCedarMat, { solid: true })
+  addBox(1.85, 2.75, 0.44, -1.0, 1.38, 6.62, warmCedarMat, { solid: true })
   for (let sh = 0; sh < 5; sh++) {
     const sy = 0.44 + sh * 0.52
-    addBox(2.05, 0.05, 0.38, -0.5, sy, 6.58, darkWoodMat)
-    for (let b = 0; b < 5; b++) {
+    addBox(1.72, 0.05, 0.38, -1.0, sy, 6.58, darkWoodMat)
+    for (let b = 0; b < 4; b++) {
       const bm = b % 3 === 0 ? indigoMat : b % 3 === 1 ? terracottaMat : matchaMat
-      addBox(0.24, 0.32 + (b % 2) * 0.08, 0.24, -1.25 + b * 0.38, sy + 0.19, 6.55, bm)
+      addBox(0.24, 0.32 + (b % 2) * 0.08, 0.24, -1.55 + b * 0.38, sy + 0.19, 6.55, bm)
     }
   }
 
@@ -1045,17 +1046,17 @@ export function buildHouseWorld() {
   })
 
   // --- C. MASTER BEDROOM / SHINSHITSU (X: -10..+10, Z: -7..+7, Y: 3.6) ---
-  // Low Hinoki Platform Futon Bed bathed in golden slatted +X sunbeams!
-  addBox(2.85, 0.24, 3.15, 2.8, UPPER_Y + 0.14, -0.5, hinokiMat, { solid: true })
-  addBox(2.48, 0.28, 2.75, 2.8, UPPER_Y + 0.4, -0.45, linenMat)
-  addBox(2.52, 0.09, 1.32, 2.8, UPPER_Y + 0.58, -1.12, indigoMat)
-  addBox(2.9, 0.92, 0.16, 2.8, UPPER_Y + 0.58, 1.02, warmCedarMat, { solid: true })
-  for (const px of [2.15, 3.45]) {
+  // Low Hinoki Platform Futon Bed (centered at X = 5.0 so stairwell exit X ∈ [0.2, 2.4] opens cleanly!)
+  addBox(2.85, 0.24, 3.15, 5.0, UPPER_Y + 0.14, -0.5, hinokiMat, { solid: true })
+  addBox(2.48, 0.28, 2.75, 5.0, UPPER_Y + 0.4, -0.45, linenMat)
+  addBox(2.52, 0.09, 1.32, 5.0, UPPER_Y + 0.58, -1.12, indigoMat)
+  addBox(2.9, 0.92, 0.16, 5.0, UPPER_Y + 0.58, 1.02, warmCedarMat, { solid: true })
+  for (const px of [4.35, 5.65]) {
     addBox(0.84, 0.2, 0.46, px, UPPER_Y + 0.62, 0.58, linenMat)
     addBox(0.64, 0.16, 0.3, px, UPPER_Y + 0.7, 0.36, matchaMat)
   }
   // Twin low cedar nightstands + glowing washi paper table lamps
-  for (const nx of [0.85, 4.75]) {
+  for (const nx of [3.05, 6.95]) {
     addBox(0.66, 0.44, 0.56, nx, UPPER_Y + 0.22, 0.72, warmCedarMat, { solid: true })
     const shade = new T.Mesh(new T.CylinderGeometry(0.14, 0.18, 0.34, 12), washiGlowMat)
     shade.position.set(nx, UPPER_Y + 0.62, 0.72)
@@ -1079,16 +1080,16 @@ export function buildHouseWorld() {
   addBonsaiPlant(-8.2, UPPER_Y, -5.4, 0.9, true)
 
   // Bedroom Shadow-Mapped Warm Paper Ceiling Lantern
-  addBox(0.03, 0.55, 0.03, 2.8, ATTIC_Y - 0.52, -0.4, darkWoodMat)
+  addBox(0.03, 0.55, 0.03, 4.6, ATTIC_Y - 0.52, -0.4, darkWoodMat)
   const bedLantern = new T.Mesh(new T.SphereGeometry(0.28, 14, 10), washiGlowMat)
   bedLantern.scale.set(1.2, 0.82, 1.2)
-  bedLantern.position.set(2.8, ATTIC_Y - 0.86, -0.4)
+  bedLantern.position.set(4.6, ATTIC_Y - 0.86, -0.4)
   root.add(bedLantern)
   addRoomOcclusionLight({
-    x: 2.8,
+    x: 4.6,
     y: ATTIC_Y - 0.92,
     z: -0.4,
-    tx: 2.8,
+    tx: 4.6,
     ty: UPPER_Y,
     tz: -0.5,
     floorY: UPPER_Y,
@@ -1337,16 +1338,17 @@ export function buildHouseWorld() {
   // 8) MULTI-STORY WALK HEIGHT & WALL CLAMPING
   // =========================================================================
   function getHeight(x, z, currentFloorY = GROUND_Y) {
-    if (x >= -9.6 && x <= -7.4 && z >= 1.8 && z <= 6.6 && currentFloorY < 1.8) {
-      const f = T.MathUtils.clamp((z - 2.0) / 4.4, 0, 1)
+    // All 3 staircases climb forward from z = 5.2 (bottom) to z = 1.2 (top open landing)
+    if (x >= -9.6 && x <= -7.4 && z >= 1.1 && z <= 5.5 && currentFloorY < 1.8) {
+      const f = T.MathUtils.clamp((5.2 - z) / 4.0, 0, 1)
       return T.MathUtils.lerp(BASEMENT_Y, GROUND_Y, f)
     }
-    if (x >= 0.2 && x <= 2.4 && z >= 1.8 && z <= 6.6 && currentFloorY >= -1.2 && currentFloorY < 5.3) {
-      const f = T.MathUtils.clamp((z - 2.0) / 4.4, 0, 1)
+    if (x >= 0.2 && x <= 2.4 && z >= 1.1 && z <= 5.5 && currentFloorY >= -1.2 && currentFloorY < 5.3) {
+      const f = T.MathUtils.clamp((5.2 - z) / 4.0, 0, 1)
       return T.MathUtils.lerp(GROUND_Y, UPPER_Y, f)
     }
-    if (x >= -9.6 && x <= -7.4 && z >= 1.8 && z <= 6.6 && currentFloorY >= 2.0) {
-      const f = T.MathUtils.clamp((z - 2.0) / 4.4, 0, 1)
+    if (x >= -9.6 && x <= -7.4 && z >= 1.1 && z <= 5.5 && currentFloorY >= 2.0) {
+      const f = T.MathUtils.clamp((5.2 - z) / 4.0, 0, 1)
       return T.MathUtils.lerp(UPPER_Y, ATTIC_Y, f)
     }
 
@@ -1365,7 +1367,8 @@ export function buildHouseWorld() {
 
   function clampWalk(pos) {
     const floorY = pos.y - 1.62
-    const maxZ = floorY > 5.8 ? 4.8 : 6.45
+    const inAtticStairs = pos.x >= -9.6 && pos.x <= -7.4 && pos.z >= 1.0
+    const maxZ = floorY > 5.8 && !inAtticStairs ? 4.8 : 6.45
     const minZ = floorY > 5.8 ? -4.8 : -6.45
     pos.x = T.MathUtils.clamp(pos.x, -9.45, 9.45)
     pos.z = T.MathUtils.clamp(pos.z, minZ, maxZ)

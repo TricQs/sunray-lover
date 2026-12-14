@@ -35,7 +35,24 @@ function riverCenterZ(x) {
   return -4 + Math.sin(x * 0.038) * 8.5
 }
 
-export function getVillageHeight(x, z) {
+const BRIDGE_X = pathCenterX(-4)
+const BRIDGE_Z = riverCenterZ(BRIDGE_X)
+const BRIDGE_SPAN = 16.5
+const BRIDGE_W = 4.6
+const BRIDGE_Z_NORTH = BRIDGE_Z - BRIDGE_SPAN * 0.5
+const BRIDGE_Z_SOUTH = BRIDGE_Z + BRIDGE_SPAN * 0.5
+
+// Arched wooden Taiko-bashi drum bridge deck elevation (returns null off-bridge)
+function getBridgeDeckY(x, z) {
+  if (Math.abs(x - BRIDGE_X) > BRIDGE_W * 0.5 + 0.15) return null
+  const dz = z - BRIDGE_Z
+  if (Math.abs(dz) > BRIDGE_SPAN * 0.5 + 0.35) return null
+  const t = T.MathUtils.clamp(dz / BRIDGE_SPAN, -0.5, 0.5)
+  return WATER_Y + 0.15 + Math.cos(t * Math.PI) * 2.15 + 1.05 + 0.16
+}
+
+// Raw ground/riverbed terrain height (keeps the river deep and completely open under the bridge)
+export function getVillageTerrainHeight(x, z) {
   const riverDist = Math.abs(z - riverCenterZ(x))
   const riverCut = -2.8 * (1 - T.MathUtils.smoothstep(riverDist, 4.5, 14.5))
 
@@ -61,14 +78,26 @@ export function getVillageHeight(x, z) {
   const pagodaPlaza = 1 - T.MathUtils.smoothstep(Math.hypot(x - 4, z + 66), 7, 16)
   h = T.MathUtils.lerp(h, 19.2, pagodaPlaza * 0.92)
 
-  // Smooth bridge abutments where ishidatami crosses the river around z = -4
-  const bx = pathCenterX(-4)
-  const bridgeAbut =
-    (1 - T.MathUtils.smoothstep(Math.abs(x - bx), 3.0, 7.0)) *
-    (1 - T.MathUtils.smoothstep(riverDist, 4.0, 9.5))
-  h = T.MathUtils.lerp(h, Math.max(h, 2.55), pathFlat * 0.35 + bridgeAbut * 0.55)
+  // Grade ONLY the north & south riverbank bridge abutments (riverDist 6.5..12.5) to meet bridge ends cleanly,
+  // leaving the river channel directly underneath the bridge deep and open!
+  const abutBand =
+    T.MathUtils.smoothstep(riverDist, 6.2, 8.0) *
+    (1 - T.MathUtils.smoothstep(riverDist, 8.6, 12.8))
+  const abutX = 1 - T.MathUtils.smoothstep(Math.abs(x - BRIDGE_X), 2.8, 6.8)
+  const bankBlend = abutBand * abutX
+  h = T.MathUtils.lerp(h, 2.16, bankBlend * 0.92)
+  // Gentle path leveling only away from the river channel
+  const dryPath = pathFlat * T.MathUtils.smoothstep(riverDist, 7.2, 11.0)
+  h = T.MathUtils.lerp(h, Math.max(h, 2.2), dryPath * 0.35)
 
   return Math.max(-1.8, h)
+}
+
+// Walkable surface height: follows the arched Taiko-bashi bridge deck when crossing the river!
+export function getVillageHeight(x, z) {
+  const ground = getVillageTerrainHeight(x, z)
+  const deck = getBridgeDeckY(x, z)
+  return deck !== null ? Math.max(ground, deck) : ground
 }
 
 // Traditional curved-eave Japanese kawara gable roof (iriyoma silhouette)
@@ -207,7 +236,7 @@ export function buildVillageWorld() {
   )
   const pos = geo.attributes.position
   for (let i = 0; i < pos.count; i++) {
-    pos.setY(i, getVillageHeight(pos.getX(i), pos.getZ(i)))
+    pos.setY(i, getVillageTerrainHeight(pos.getX(i), pos.getZ(i)))
   }
   geo.computeVertexNormals()
 
@@ -233,26 +262,39 @@ export function buildVillageWorld() {
   terrainMesh.castShadow = true
   root.add(terrainMesh)
 
-  // 2) Kyoto Stone Flagstone Shrine Path (ishidatami) following terrain smoothly
+  // 2) Kyoto Stone Flagstone Shrine Path (ishidatami) split cleanly at the bridge — ZERO road under the bridge!
   const stonePathMat = new T.MeshStandardNodeMaterial({
     map: tex.jpStone.map,
     normalMap: tex.jpStone.normal,
     roughness: 0.84,
   })
-  const pathGeo = new T.PlaneGeometry(4.4, 148, 8, 96).rotateX(-Math.PI / 2)
-  const pp = pathGeo.attributes.position
-  for (let i = 0; i < pp.count; i++) {
-    const lx = pp.getX(i)
-    const lz = pp.getZ(i)
-    const wx = pathCenterX(lz) + lx
-    const h = getVillageHeight(wx, lz)
-    pp.setX(i, wx)
-    pp.setY(i, Math.max(h + 0.08, WATER_Y + 0.9))
+  const buildPathSegment = (zStart, zEnd, lengthSegs = 48) => {
+    const len = Math.abs(zEnd - zStart)
+    const pGeo = new T.PlaneGeometry(4.4, len, 8, lengthSegs).rotateX(-Math.PI / 2)
+    const pp = pGeo.attributes.position
+    const zMid = (zStart + zEnd) * 0.5
+    for (let i = 0; i < pp.count; i++) {
+      const lx = pp.getX(i)
+      const lz = pp.getZ(i) + zMid
+      // Gently pull road center right into BRIDGE_X as it meets the bridge ends
+      const distEnd = Math.min(Math.abs(lz - BRIDGE_Z_SOUTH), Math.abs(lz - BRIDGE_Z_NORTH))
+      const pull = 1 - T.MathUtils.smoothstep(distEnd, 0, 8.5)
+      const cx = T.MathUtils.lerp(pathCenterX(lz), BRIDGE_X, pull)
+      const wx = cx + lx
+      const h = getVillageTerrainHeight(wx, lz)
+      // Taper the very threshold smoothly to meet the wooden bridge deck at 2.16m
+      const endTaper = 1 - T.MathUtils.smoothstep(distEnd, 0, 1.4)
+      pp.setX(i, wx)
+      pp.setY(i, T.MathUtils.lerp(h + 0.08, 2.16, endTaper))
+      pp.setZ(i, lz)
+    }
+    pGeo.computeVertexNormals()
+    const m = new T.Mesh(pGeo, stonePathMat)
+    m.receiveShadow = true
+    root.add(m)
   }
-  pathGeo.computeVertexNormals()
-  const pathMesh = new T.Mesh(pathGeo, stonePathMat)
-  pathMesh.receiveShadow = true
-  root.add(pathMesh)
+  buildPathSegment(BRIDGE_Z_SOUTH - 0.15, 74, 48) // South stone approach up to south foot of bridge
+  buildPathSegment(-74, BRIDGE_Z_NORTH + 0.15, 48) // North shrine path starting from north foot of bridge
 
   // Shared Japanese Architectural Materials
   const kawaraMat = new T.MeshStandardNodeMaterial({
@@ -313,14 +355,14 @@ export function buildVillageWorld() {
   chochinMat.emissiveNode = color(0xff7838).mul(lamps.mul(2.4).add(0.22))
 
   // 3) Vermilion Arched Taiko-bashi Japanese Drum Bridge spanning the river!
-  const bridgeX = pathCenterX(-4)
-  const bridgeZ = riverCenterZ(bridgeX)
+  const bridgeX = BRIDGE_X
+  const bridgeZ = BRIDGE_Z
   const bridgeGroup = new T.Group()
   bridgeGroup.position.set(bridgeX, WATER_Y + 0.15, bridgeZ)
   root.add(bridgeGroup)
 
-  const bridgeSpan = 16.5
-  const bridgeW = 4.6
+  const bridgeSpan = BRIDGE_SPAN
+  const bridgeW = BRIDGE_W
   const deckSegs = 14
   for (let i = 0; i < deckSegs; i++) {
     const t = (i + 0.5) / deckSegs - 0.5
@@ -582,7 +624,7 @@ export function buildVillageWorld() {
     waveStrength: 0.58,
     reflectStrength: 0.85,
     glitterStrength: 1.05,
-    depthFunc: getVillageHeight,
+    depthFunc: getVillageTerrainHeight,
     worldSize: WORLD_SIZE,
     foamStrength: 0.3,
     lanternPoints: lanternPoints.slice(0, 6),
