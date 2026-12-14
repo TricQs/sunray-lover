@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { resolveCollisions } from './collision.js'
 
 export const CAMERA_MODES = ['vista', 'cinematic', 'walk']
 
@@ -96,8 +97,17 @@ export function createCameraController(camera, domElement) {
     desiredLook.set(...v.target)
     vistaYawOffset = 0
     vistaPitchOffset = 0
-    if (snap) {
-      camera.position.copy(desiredPos)
+    // Indoors (or large multi-floor jumps): cut cleanly into the destination room so camera
+    // never flies through solid walls or floor slabs, then apply a gentle 0.35m settle!
+    const distJump = camera.position.distanceTo(desiredPos)
+    const shouldCut = snap || world.isIndoor || distJump > 55
+    if (shouldCut) {
+      if (!snap && world.isIndoor) {
+        tmpDir.copy(desiredPos).sub(desiredLook).normalize()
+        camera.position.copy(desiredPos).addScaledVector(tmpDir, 0.25)
+      } else {
+        camera.position.copy(desiredPos)
+      }
       currentLook.copy(desiredLook)
       camera.lookAt(currentLook)
     }
@@ -156,6 +166,12 @@ export function createCameraController(camera, domElement) {
       const curFloor = camera.position.y - eyeH
       const gy = Math.max(minG, world.getHeight(gx, gz, curFloor)) + eyeH
       walkPos.set(gx, gy, gz)
+      if (world.colliders?.length) {
+        resolveCollisions(walkPos, world.colliders, {
+          radius: world.walkRadius ?? (world.isIndoor ? 0.36 : 0.45),
+          eyeHeight: eyeH,
+        })
+      }
       world.clampWalk?.(walkPos, walkPos)
       const dir = new T.Vector3()
       camera.getWorldDirection(dir)
@@ -192,6 +208,10 @@ export function createCameraController(camera, domElement) {
     if (mode === 'vista') {
       const k = 1 - Math.exp(-dt * 4.4)
       camera.position.lerp(desiredPos, k)
+      if (!world.isIndoor) {
+        const minAir = Math.max(0.5, world.getHeight(camera.position.x, camera.position.z)) + 1.4
+        if (camera.position.y < minAir) camera.position.y = minAir
+      }
       // Apply user free-look yaw/pitch offsets smoothly around the curated vista direction
       tmpDir.copy(desiredLook).sub(desiredPos)
       const dist = Math.max(1, tmpDir.length())
@@ -241,10 +261,22 @@ export function createCameraController(camera, domElement) {
         camera.lookAt(currentLook)
         return
       }
-      cineT = (cineT + dt / 46) % 1
+      cineT = (cineT + dt / 52) % 1
       const targetP = cinePosCurve.getPointAt(cineT)
       const targetL = cineLookCurve.getPointAt(cineT)
+      // Guarantee cinematic flythrough never clips terrain or obstacles
+      const minClear = Math.max(0.8, world.getHeight(targetP.x, targetP.z)) + 3.2
+      if (targetP.y < minClear) targetP.y = minClear
+      if (world.colliders?.length) {
+        resolveCollisions(targetP, world.colliders, {
+          radius: 1.6,
+          eyeHeight: 0.9,
+          stepClearance: -0.6,
+        })
+      }
       camera.position.lerp(targetP, 1 - Math.exp(-dt * 2.8))
+      const liveMin = Math.max(0.8, world.getHeight(camera.position.x, camera.position.z)) + 2.4
+      if (camera.position.y < liveMin) camera.position.y = liveMin
       currentLook.lerp(targetL, 1 - Math.exp(-dt * 2.8))
       camera.lookAt(currentLook)
       return
@@ -295,9 +327,15 @@ export function createCameraController(camera, domElement) {
       bounds.minZ,
       bounds.maxZ,
     )
+    const eyeH = world.eyeHeight ?? 1.85
+    if (world.colliders?.length) {
+      resolveCollisions(walkPos, world.colliders, {
+        radius: world.walkRadius ?? (world.isIndoor ? 0.36 : 0.45),
+        eyeHeight: eyeH,
+      })
+    }
     world.clampWalk?.(walkPos, prevWalkPos)
 
-    const eyeH = world.eyeHeight ?? 1.85
     const minG = world.minGroundY ?? 0.35
     const groundY =
       Math.max(minG, world.getHeight(walkPos.x, walkPos.z, walkPos.y - eyeH)) +

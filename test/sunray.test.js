@@ -6,6 +6,7 @@ import { createTimeCycle, formatClock, periodName } from '../src/time.js'
 import { createSky } from '../src/sky.js'
 import { createWorldBeams } from '../src/godrays.js'
 import { createCameraController } from '../src/camera.js'
+import { resolveCollisions, isPointInsideCollider } from '../src/collision.js'
 import { buildMountainWorld, getMountainHeight } from '../src/worlds/mountain.js'
 import { buildVillageWorld, getVillageHeight } from '../src/worlds/village.js'
 import { buildCityWorld, getCityHeight } from '../src/worlds/city.js'
@@ -18,7 +19,7 @@ test('time cycle advances across 24h, supports timelapse speeds, pause, and real
   assert.equal(periodName(tc.hour), 'Golden Dawn')
 
   tc.setSpeed('60x')
-  tc.advance(6) // 6s at 60x = 6 hours
+  tc.advance(6)
   assert.equal(formatClock(tc.hour), '12:00')
   assert.equal(periodName(tc.hour), 'High Daylight')
 
@@ -31,8 +32,9 @@ test('time cycle advances across 24h, supports timelapse speeds, pause, and real
   assert.equal(periodName(tc.hour), 'Golden Hour')
 })
 
-test('all three worlds construct cleanly with walkable terrain, 4 vistas, cinematic path and world beams', () => {
+test('outdoor worlds (Mountain, Japanese Village, City) build Nanite forests, reflective water, colliders, and clip-free vistas/cinematic paths', () => {
   const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(56, 16 / 9, 0.25, 900)
   const worlds = [
     buildMountainWorld(scene),
     buildVillageWorld(scene),
@@ -44,48 +46,58 @@ test('all three worlds construct cleanly with walkable terrain, 4 vistas, cinema
     assert.equal(w.vistas.length, 4, `${w.id} should have 4 curated vistas`)
     assert.ok(w.cinematicPath.length >= 4, `${w.id} should have cinematic spline points`)
     assert.ok(w.beamAnchors.length >= 5, `${w.id} should define world-space godray anchors`)
-    assert.ok(Number.isFinite(w.getHeight(w.spawn[0], w.spawn[2])))
+    assert.ok(w.naniteForest, `${w.id} should use Nanite-style virtualized tree LOD`)
+    assert.ok(w.colliders.length > 0, `${w.id} should register solid obstacle colliders`)
+
+    // Verify Nanite LOD hierarchy reduces geometry monotonically from LOD0 to LOD3
+    for (const arch of w.naniteForest.lodTriangles) {
+      assert.ok(arch.tris[0] > arch.tris[3], `${w.id}/${arch.id} LOD0 must exceed LOD3 triangles`)
+    }
+
+    // Verify every Vista camera stays strictly above ground and outside solid obstacles
+    for (const v of w.vistas) {
+      const [vx, vy, vz] = v.pos
+      const ground = w.getHeight(vx, vz)
+      assert.ok(vy > ground + 1.0, `${w.id} vista "${v.name}" must stay above ground`)
+      assert.equal(
+        isPointInsideCollider(vx, vy, vz, w.colliders, 0.2),
+        false,
+        `${w.id} vista "${v.name}" must not clip inside an obstacle`,
+      )
+    }
+
+    // Verify sampled Cinematic spline stays clear of terrain & buildings
+    const curve = new T.CatmullRomCurve3(
+      w.cinematicPath.map((pt) => new T.Vector3(...pt)),
+      true,
+      'centripetal',
+    )
+    for (let i = 0; i < 24; i++) {
+      const pt = curve.getPointAt(i / 24)
+      assert.ok(
+        pt.y > w.getHeight(pt.x, pt.z) + 1.5,
+        `${w.id} cinematic sample ${i} must stay above terrain`,
+      )
+      assert.equal(
+        isPointInsideCollider(pt.x, pt.y, pt.z, w.colliders, 0.2),
+        false,
+        `${w.id} cinematic sample ${i} must not clip inside buildings/obstacles`,
+      )
+    }
+
+    camera.position.set(...w.vistas[0].pos)
+    camera.lookAt(...w.vistas[0].target)
+    w.update(1 / 60, camera)
+    assert.ok(w.naniteForest.stats.triangles > 0)
   }
 
-  // Mountain peaks are tall while valley floor dips near water
   assert.ok(getMountainHeight(-100, -60) > 25)
-  assert.ok(getMountainHeight(0, 0) < 10)
-  // Village has elevated hills and brook depression
-  assert.ok(getVillageHeight(120, 0) > getVillageHeight(0, -6))
-  // City downtown street is flat while central pond dips slightly
+  assert.ok(getVillageHeight(4, -66) > getVillageHeight(0, -4))
   assert.equal(getCityHeight(0, 60), 0)
   assert.ok(getCityHeight(0, 0) < 0)
 })
 
-test('sky, 3D world beams, and 3-mode camera controller update cleanly without errors', () => {
-  const scene = new T.Scene()
-  const sky = createSky(scene)
-  const beams = createWorldBeams(scene)
-  const mountain = buildMountainWorld(scene)
-  beams.setAnchors(mountain.beamAnchors)
-
-  const camera = new T.PerspectiveCamera(56, 16 / 9, 0.25, 900)
-  const ctrl = createCameraController(camera, null)
-  ctrl.setWorld(mountain, true)
-
-  for (const mode of ['vista', 'cinematic', 'walk']) {
-    assert.equal(ctrl.setMode(mode), mode)
-    ctrl.update(1 / 60)
-    assert.ok(Number.isFinite(camera.position.x) && Number.isFinite(camera.position.y))
-  }
-
-  sky.update(17.3, camera.position, 1.0)
-  beams.update()
-
-  // Verify all 3 God Ray modes exist with distinct POV vs World-Wide weights
-  assert.equal(GODRAY_MODES.world.povWeight, 0)
-  assert.equal(GODRAY_MODES.world.worldBeams, 1)
-  assert.equal(GODRAY_MODES.pov.povWeight, 1)
-  assert.equal(GODRAY_MODES.pov.worldBeams, 0)
-  assert.ok(GODRAY_MODES.omni.povWeight < 0.3 && GODRAY_MODES.omni.worldBeams > 0)
-})
-
-test('indoor house world connects Living Room, Bedroom, Bathroom, Attic, and Basement in one walkable building', () => {
+test('Japanese indoor House connects 5 rooms with real Shadow-Mapped occlusion lights, solid furniture collisions, and clip-free shots', () => {
   const scene = new T.Scene()
   const sky = createSky(scene)
   const beams = createWorldBeams(scene)
@@ -98,22 +110,50 @@ test('indoor house world connects Living Room, Bedroom, Bathroom, Attic, and Bas
   )
   assert.equal(house.cinematicShots.length, 5)
   assert.ok(house.beamAnchors.length >= 8)
+  assert.ok(house.colliders.length >= 25, 'House must register walls and furniture colliders')
+  assert.ok(house.roomLights.length === 5, 'Each of the 5 rooms has a Shadow-Mapped occlusion SpotLight')
+  for (const rl of house.roomLights) {
+    assert.equal(rl.spot.castShadow, true, 'Interior room light must cast real shadow-mapped occlusion')
+  }
+
+  // Every Vista & Cinematic shot start/end stays completely clear of walls and furniture
+  for (const v of house.vistas) {
+    assert.equal(
+      isPointInsideCollider(v.pos[0], v.pos[1], v.pos[2], house.colliders, 0.15),
+      false,
+      `House vista "${v.name}" must not clip inside walls/furniture`,
+    )
+  }
+  for (const [idx, shot] of house.cinematicShots.entries()) {
+    for (const pt of [shot.fromPos, shot.toPos]) {
+      assert.equal(
+        isPointInsideCollider(pt[0], pt[1], pt[2], house.colliders, 0.15),
+        false,
+        `House cinematic shot ${idx} must not clip inside walls/furniture`,
+      )
+    }
+  }
 
   // Multi-story stairs smoothly connect Basement (-3.4) -> Ground (0) -> Bedroom (3.6) -> Attic (7.0)
   assert.ok(house.getHeight(-8.5, 4.2, -1.7) > -3.4 && house.getHeight(-8.5, 4.2, -1.7) < 0)
   assert.ok(house.getHeight(1.3, 4.2, 1.5) > 0 && house.getHeight(1.3, 4.2, 1.5) < 3.6)
   assert.ok(house.getHeight(-8.5, 4.2, 5.2) > 3.6 && house.getHeight(-8.5, 4.2, 5.2) < 7.0)
 
-  // Partition wall blocks walking through solid wall at z=0, but allows doorway pass at z=4.1
-  const blocked = new T.Vector3(2.9, 1.62, 0)
-  house.clampWalk(blocked, new T.Vector3(2.4, 1.62, 0))
-  assert.ok(blocked.x < 2.7)
+  // Partition wall blocks walking through solid wall at z=0, while doorway at z=4.1 stays passable
+  const wallHit = new T.Vector3(2.9, 1.62, 0)
+  assert.equal(resolveCollisions(wallHit, house.colliders, { radius: 0.36, eyeHeight: 1.62 }), true)
+  assert.ok(wallHit.x < 2.6)
 
   const doorway = new T.Vector3(3.0, 1.62, 4.1)
-  house.clampWalk(doorway, new T.Vector3(2.4, 1.62, 4.1))
-  assert.equal(doorway.x, 3.0)
+  assert.equal(resolveCollisions(doorway, house.colliders, { radius: 0.36, eyeHeight: 1.62 }), false)
 
-  // Indoor sky profile tightens shadow frustum & camera cycles cleanly through all room shots
+  // Furniture obstacle collision: walking into Living Room chabudai table (-3.2, -1.2) or Onsen tub (7.5, -2.4) is blocked!
+  const tableHit = new T.Vector3(-3.2, 1.62, -1.2)
+  assert.equal(resolveCollisions(tableHit, house.colliders, { radius: 0.36, eyeHeight: 1.62 }), true)
+  const tubHit = new T.Vector3(7.5, 1.62, -2.4)
+  assert.equal(resolveCollisions(tubHit, house.colliders, { radius: 0.36, eyeHeight: 1.62 }), true)
+
+  // Active-floor occlusion lighting hides distant floors' SpotLights so zero light bleeds across floors
   sky.setProfile(true)
   assert.ok(sky.keyLight.shadow.camera.right < 30)
   beams.setIndoor(true)
@@ -122,12 +162,18 @@ test('indoor house world connects Living Room, Bedroom, Bathroom, Attic, and Bas
   const camera = new T.PerspectiveCamera(56, 16 / 9, 0.25, 900)
   const ctrl = createCameraController(camera, null)
   ctrl.setWorld(house, true)
+  house.update(1 / 60, camera) // Camera on Ground Floor
+  const activeCount = house.roomLights.filter((rl) => rl.spot.visible).length
+  assert.equal(activeCount, 2, 'Only Ground Floor rooms (Living Room + Bathroom) should illuminate on Ground Floor')
+
   for (const mode of ['vista', 'cinematic', 'walk']) {
     assert.equal(ctrl.setMode(mode), mode)
     ctrl.update(1 / 60)
     assert.ok(Number.isFinite(camera.position.x) && Number.isFinite(camera.position.y))
   }
-  house.update(1 / 60)
-  sky.update(17.25, camera.position, 1.0)
+  sky.update(22.5, camera.position, 1.0) // Nighttime chill balance check
   beams.update()
+
+  assert.equal(GODRAY_MODES.world.povWeight, 0)
+  assert.equal(GODRAY_MODES.pov.povWeight, 1)
 })

@@ -58,6 +58,7 @@ function selectWorld(world) {
   post.setIndoor(indoor)
   worldBeams.setAnchors(activeWorld.beamAnchors)
   cameraCtrl.setWorld(activeWorld, true)
+  activeWorld.update(0, camera)
 }
 selectWorld(worlds[0])
 
@@ -112,7 +113,7 @@ renderer.setAnimationLoop(() => {
   clock.value += dt
   const hour = time.advance(dt)
   cameraCtrl.update(dt)
-  activeWorld.update(dt)
+  activeWorld.update(dt, camera)
   sky.update(hour, camera.position, clock.value)
   worldBeams.update()
   ui.paintClock()

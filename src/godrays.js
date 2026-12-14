@@ -1,6 +1,7 @@
 import * as T from 'three/webgpu'
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
+import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import {
   pass,
   uv,
@@ -185,6 +186,15 @@ export function createPostPipeline(renderer, scene, camera, keyLight) {
 
   const glow = bloom(colorTex, 0.12, 0.38, 1.32)
 
+  // Ground-Truth Ambient Occlusion (GTAO) for realistic indoor contact shadows in House rooms
+  const aoPass = ao(depthTex, null, camera)
+  aoPass.resolutionScale = 0.42
+  aoPass.samples.value = 8
+  aoPass.radius.value = 0.48
+  aoPass.scale.value = 1.05
+  aoPass.thickness.value = 1.2
+  const aoTex = aoPass.getTextureNode()
+
   // Real 3D shadow-map volumetric raymarching across the entire 370m directional frustum
   const volume = godrays(depthTex, camera, keyLight)
   volume.resolutionScale = 0.48
@@ -261,12 +271,13 @@ export function createPostPipeline(renderer, scene, camera, keyLight) {
     warmth.mul(sunHalo).mul(daylight).mul(0.26),
   )
 
-  const baseRgb = mix(colorTex.rgb, aerialTint, aerialFactor)
+  const indoorAo = mix(float(1), aoTex.r.clamp(0.42, 1.0), indoorUniform.mul(0.75))
+  const baseRgb = mix(colorTex.rgb.mul(indoorAo), aerialTint, aerialFactor)
   const combined = baseRgb.add(glow.rgb).add(volumetricRays).max(0)
 
-  // Subtle cinematic vignette & ACES filmic tone curve (rich golden highlights without washing out shadows)
-  const vig = float(1).sub(screenUV.sub(0.5).length().pow(2).mul(0.38))
-  const x = combined.mul(0.92)
+  // Subtle cinematic vignette & ACES filmic tone curve (balanced chill indoor & rich outdoor highlights)
+  const vig = float(1).sub(screenUV.sub(0.5).length().pow(2).mul(mix(float(0.38), float(0.26), indoorUniform)))
+  const x = combined.mul(mix(float(0.92), float(0.98), indoorUniform))
   const filmic = x
     .mul(x.mul(2.51).add(0.03))
     .div(x.mul(x.mul(2.43).add(0.59)).add(0.14))

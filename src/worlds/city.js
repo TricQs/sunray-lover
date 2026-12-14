@@ -1,48 +1,39 @@
 import * as T from 'three/webgpu'
-import {
-  positionWorld as p,
-  cameraPosition,
-  vec2,
-  vec3,
-  color,
-  mix,
-  texture,
-  mx_noise_vec3,
-} from 'three/tsl'
+import { color, mix, texture } from 'three/tsl'
 import {
   clock,
   sun,
   daylight,
-  night,
   lamps,
-  warmth,
-  skyHorizon,
   random,
   fbm2D,
 } from '../config.js'
 import { getTextures } from '../textures.js'
+import { createNaniteForest } from '../nanite.js'
+import { createReflectiveWater } from '../water.js'
+import { boxCollider, circleCollider } from '../collision.js'
 
 const WORLD_SIZE = 420
+const POND_Y = 0.08
 
 export function getCityHeight(x, z) {
-  // Flat architectural downtown plateau inside r < 125m, rising gently into distant skyline foothills
   const d = Math.hypot(x, z)
   const outer = T.MathUtils.smoothstep(d, 118, 200)
   if (outer <= 0) {
-    // Central park reflection pond depressed slightly at (-16..16, -16..16)
     const pond = Math.hypot(x / 18, z / 15)
-    if (pond < 1) return -0.9 * (1 - pond * pond)
+    if (pond < 1) return -1.1 * (1 - pond * pond)
     return 0
   }
   return outer * (22 + fbm2D(x, z, 38, 3, 709) * 18)
 }
 
-export function buildCityWorld(scene) {
+export function buildCityWorld() {
   const root = new T.Group()
   const rand = random(6003)
   const tex = getTextures()
+  const colliders = []
 
-  // 1) Urban ground & distant skyline foothills
+  // 1) Textured Urban Ground & Distant Foothills
   const groundGeo = new T.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 128, 128).rotateX(
     -Math.PI / 2,
   )
@@ -52,13 +43,23 @@ export function buildCityWorld(scene) {
   }
   groundGeo.computeVertexNormals()
 
-  const groundMat = new T.MeshStandardNodeMaterial({ color: 0x3b4045, roughness: 0.9 })
+  const groundMat = new T.MeshStandardNodeMaterial({
+    map: tex.concrete.map,
+    normalMap: tex.concrete.normal,
+    color: 0x5c6166,
+    roughness: 0.9,
+  })
   const groundMesh = new T.Mesh(groundGeo, groundMat)
   groundMesh.receiveShadow = true
   root.add(groundMesh)
 
-  // 2) Main sunlit boulevards (Sunray Avenue along Z & Grand Cross Street along X)
-  const roadMat = new T.MeshStandardNodeMaterial({ map: tex.asphalt, roughness: 0.72 })
+  // 2) Textured Asphalt Boulevards with Normal Relief
+  const roadMat = new T.MeshStandardNodeMaterial({
+    map: tex.asphalt.map,
+    normalMap: tex.asphalt.normal,
+    roughness: 0.68,
+    metalness: 0.06,
+  })
   const aveZ = new T.Mesh(new T.PlaneGeometry(16, 230).rotateX(-Math.PI / 2), roadMat)
   aveZ.position.set(0, 0.04, 0)
   aveZ.receiveShadow = true
@@ -71,80 +72,96 @@ export function buildCityWorld(scene) {
     root.add(cross)
   }
 
-  // Central Park Lawn + Reflective Pond
+  // Central Park Lawn + Island-WebGPU Style Reflective Pond (mirrors skyscrapers & night lights!)
   const parkLawn = new T.Mesh(
     new T.PlaneGeometry(48, 42).rotateX(-Math.PI / 2),
-    new T.MeshStandardNodeMaterial({ color: 0x3b5d31, roughness: 0.92 }),
+    new T.MeshStandardNodeMaterial({
+      color: 0x3b5d31,
+      roughness: 0.92,
+    }),
   )
   parkLawn.position.set(0, 0.05, 0)
   parkLawn.receiveShadow = true
   root.add(parkLawn)
 
-  const pondMat = new T.MeshBasicNodeMaterial({ transparent: true, opacity: 0.92 })
-  const pf = mx_noise_vec3(vec3(p.xz.mul(0.55).add(vec2(clock.mul(0.2), clock.mul(0.15))), clock.mul(0.18)))
-  const pn = vec3(pf.x.mul(0.1), 1, pf.y.mul(0.1)).normalize()
-  const pv = cameraPosition.sub(p).normalize()
-  const pFres = pn.dot(pv).abs().clamp().oneMinus().pow(4.2).mul(0.84).add(0.1)
-  const pSpec = pn.dot(pv.add(sun).normalize()).max(0).pow(110).mul(2.8)
-  pondMat.colorNode = mix(
-    color(0x1b3744).mul(mix(0.85, 0.16, night)),
-    skyHorizon,
-    pFres,
-  ).add(warmth.mul(pSpec).mul(daylight))
-  const pondMesh = new T.Mesh(
-    new T.CircleGeometry(15.5, 36).rotateX(-Math.PI / 2),
-    pondMat,
-  )
-  pondMesh.scale.set(1.12, 1, 0.92)
-  pondMesh.position.set(0, 0.08, 0)
-  root.add(pondMesh)
+  // Stone coping ring around Central Park Pond
+  const pondGeo = new T.CircleGeometry(15.5, 42).rotateX(-Math.PI / 2)
+  pondGeo.scale(1.12, 1, 0.92)
+  createReflectiveWater(root, {
+    geometry: pondGeo,
+    y: POND_Y,
+    flowDir: [0.65, 0.76],
+    flowSpeed: 0.25,
+    deepColor: 0x142c38,
+    shallowColor: 0x2d5b68,
+    waveStrength: 0.42,
+    reflectStrength: 0.92,
+    glitterStrength: 1.0,
+    depthFunc: getCityHeight,
+    worldSize: WORLD_SIZE,
+    foamStrength: 0.14,
+    lanternPoints: [
+      [-9.5, -18, 12],
+      [9.5, -18, 12],
+      [-9.5, 18, 12],
+      [9.5, 18, 12],
+    ],
+  })
 
-  // 3) Skyscraper PBR Materials (Glass curtain-wall & Art-Deco stone with warm dusk/night windows!)
+  // 3) Skyscraper PBR Materials (Glass Curtain-Wall & Art-Deco Limestone with Normal Maps + Warm Night Windows!)
   const glassMat = new T.MeshStandardNodeMaterial({
     map: tex.glassTower.albedo,
-    roughness: 0.24,
-    metalness: 0.55,
+    normalMap: tex.glassTower.normal,
+    roughness: 0.22,
+    metalness: 0.56,
   })
   glassMat.emissiveNode = texture(tex.glassTower.emissive).rgb.mul(lamps).mul(1.75)
 
   const stoneMat = new T.MeshStandardNodeMaterial({
     map: tex.stoneTower.albedo,
-    roughness: 0.68,
-    metalness: 0.12,
+    normalMap: tex.stoneTower.normal,
+    roughness: 0.64,
+    metalness: 0.14,
   })
   stoneMat.emissiveNode = texture(tex.stoneTower.emissive).rgb.mul(lamps).mul(1.65)
 
   const roofTrimMat = new T.MeshStandardNodeMaterial({
     color: 0x3b434b,
-    roughness: 0.55,
-    metalness: 0.45,
+    roughness: 0.52,
+    metalness: 0.48,
   })
-  const concreteMat = new T.MeshStandardNodeMaterial({ color: 0x8d8d89, roughness: 0.85 })
+  const sidewalkMat = new T.MeshStandardNodeMaterial({
+    map: tex.concrete.map,
+    normalMap: tex.concrete.normal,
+    color: 0x9b9b95,
+    roughness: 0.84,
+  })
 
-  // 4) City Block Layout: intentional skyscraper gaps framing epic Manhattanhenge sunbeams!
+  // 4) City Block Layout with Full AABB Colliders (Zero Walk or Camera Clipping!)
   const blockCols = [-92, -62, -34, 34, 62, 92]
   const blockRows = [-92, -48, 0, 48, 92]
 
   for (const bx of blockCols) {
     for (const bz of blockRows) {
-      // Keep central park clear (handled above)
       if (Math.abs(bx) < 30 && Math.abs(bz) < 30) continue
 
-      // Raised concrete sidewalk plaza per city block
-      const plaza = new T.Mesh(new T.BoxGeometry(24, 0.3, 28), concreteMat)
+      const plaza = new T.Mesh(new T.BoxGeometry(24, 0.3, 28), sidewalkMat)
       plaza.position.set(bx, 0.15, bz)
       plaza.receiveShadow = true
       root.add(plaza)
 
-      // 1 or 2 buildings per block with varied heights creating dramatic skyline notches
       const distCenter = Math.hypot(bx, bz)
       const downtownBoost = Math.max(0, 1 - distCenter / 135)
-      const subCount = Math.abs(bx) === 34 && Math.abs(bz) <= 48 ? 2 : rand() < 0.55 ? 2 : 1
+      const subCount =
+        Math.abs(bx) === 34 && Math.abs(bz) <= 48 ? 2 : rand() < 0.55 ? 2 : 1
 
       for (let s = 0; s < subCount; s++) {
         const w = subCount === 2 ? 10.5 + rand() * 5 : 14 + rand() * 7
         const d = subCount === 2 ? 10 + rand() * 3.5 : 14 + rand() * 8
-        const ox = subCount === 2 ? (s === 0 ? -4.2 : 4.2) + (rand() - 0.5) * 2 : (rand() - 0.5) * 3
+        const ox =
+          subCount === 2
+            ? (s === 0 ? -4.2 : 4.2) + (rand() - 0.5) * 2
+            : (rand() - 0.5) * 3
         const oz = subCount === 2 ? (s === 0 ? -6.5 : 6.5) : (rand() - 0.5) * 3
         const h =
           18 +
@@ -158,7 +175,7 @@ export function buildCityWorld(scene) {
         tower.castShadow = tower.receiveShadow = true
         root.add(tower)
 
-        // Architectural stepped crown / penthouse + spire on tall towers
+        let totalH = h + 1.5
         if (h > 46) {
           const crownH = 5 + rand() * 10
           const crown = new T.Mesh(
@@ -168,15 +185,18 @@ export function buildCityWorld(scene) {
           crown.position.set(bx + ox, h + crownH / 2 + 0.3, bz + oz)
           crown.castShadow = crown.receiveShadow = true
           root.add(crown)
+          totalH = h + crownH + 1.5
 
           if (h > 72 && rand() < 0.65) {
+            const spireH = 14 + rand() * 12
             const spire = new T.Mesh(
-              new T.CylinderGeometry(0.12, 0.55, 14 + rand() * 12, 6),
+              new T.CylinderGeometry(0.12, 0.55, spireH, 6),
               roofTrimMat,
             )
-            spire.position.set(bx + ox, h + crownH + 7, bz + oz)
+            spire.position.set(bx + ox, h + crownH + spireH * 0.5, bz + oz)
             spire.castShadow = true
             root.add(spire)
+            totalH += spireH
           }
         } else {
           const parapet = new T.Mesh(
@@ -187,46 +207,40 @@ export function buildCityWorld(scene) {
           parapet.castShadow = true
           root.add(parapet)
         }
+
+        // Solid building collider for Walk mode & Cinematic camera anti-clipping
+        colliders.push(boxCollider(bx + ox, bz + oz, w + 0.6, d + 0.6, -1, totalH))
       }
     }
   }
 
-  // 5) Boulevard Street Trees & Glowing Street Lamps
-  const lampPostMat = new T.MeshStandardNodeMaterial({ color: 0x262d33, roughness: 0.5 })
-  const bulbMat = new T.MeshBasicNodeMaterial()
-  bulbMat.colorNode = mix(color(0xdde6ec), color(0xffc978).mul(5.5), lamps)
-  const treeTrunkMat = new T.MeshStandardNodeMaterial({ color: 0x453528, roughness: 0.9 })
-  const treeCrownMat = new T.MeshStandardNodeMaterial({ color: 0x3b612d, roughness: 0.86 })
+  // 5) Warm Glowing Boulevard Street Lamps + Nanite-LOD Boulevard & Park Trees!
+  const lampPostMat = new T.MeshStandardNodeMaterial({
+    color: 0x262d33,
+    roughness: 0.45,
+    metalness: 0.55,
+  })
+  const bulbMat = new T.MeshStandardNodeMaterial({ roughness: 0.25 })
+  bulbMat.colorNode = mix(color(0xc8d2d9), color(0xffe1a8), lamps)
+  bulbMat.emissiveNode = color(0xffc066).mul(lamps.mul(4.5).add(0.1))
 
   const lampCount = 44
   const posts = new T.InstancedMesh(
-    new T.CylinderGeometry(0.09, 0.14, 6.2, 6).translate(0, 3.1, 0),
+    new T.CylinderGeometry(0.08, 0.13, 6.2, 8).translate(0, 3.1, 0),
     lampPostMat,
     lampCount,
   )
   const bulbs = new T.InstancedMesh(
-    new T.SphereGeometry(0.32, 8, 6),
+    new T.SphereGeometry(0.26, 10, 8),
     bulbMat,
     lampCount,
   )
-  const streetTrunks = new T.InstancedMesh(
-    new T.CylinderGeometry(0.15, 0.24, 3.2, 6).translate(0, 1.6, 0),
-    treeTrunkMat,
-    64,
-  )
-  const streetCrowns = new T.InstancedMesh(
-    new T.DodecahedronGeometry(2.1, 1).translate(0, 4.6, 0),
-    treeCrownMat,
-    64,
-  )
-  for (const m of [posts, streetTrunks, streetCrowns]) {
-    m.castShadow = m.receiveShadow = true
-  }
-  root.add(posts, bulbs, streetTrunks, streetCrowns)
+  posts.castShadow = posts.receiveShadow = true
+  root.add(posts, bulbs)
 
+  const treeInstances = []
   const obj = new T.Object3D()
-  let li = 0,
-    ti = 0
+  let li = 0
   for (let z = -96; z <= 96; z += 18) {
     for (const side of [-1, 1]) {
       if (li < lampCount) {
@@ -235,41 +249,59 @@ export function buildCityWorld(scene) {
         obj.scale.setScalar(1)
         obj.updateMatrix()
         posts.setMatrixAt(li, obj.matrix)
-        obj.position.set(side * 9.1, 6.25, z)
+        obj.position.set(side * 9.1, 6.22, z)
         obj.updateMatrix()
         bulbs.setMatrixAt(li, obj.matrix)
+        colliders.push(circleCollider(side * 9.5, z, 0.35, -1, 7))
         li++
       }
-      if (ti < 64 && Math.abs(z) > 22) {
-        const s = 0.85 + rand() * 0.4
-        obj.position.set(side * 12.2, 0.1, z + 7)
-        obj.rotation.set(0, rand() * 6, 0)
-        obj.scale.setScalar(s)
-        obj.updateMatrix()
-        streetTrunks.setMatrixAt(ti, obj.matrix)
-        streetCrowns.setMatrixAt(ti, obj.matrix)
-        ti++
+      if (Math.abs(z) > 22) {
+        treeInstances.push({
+          species: Math.abs(z) % 36 === 0 ? 'sakura' : 'zelkova',
+          x: side * 12.2,
+          y: 0.05,
+          z: z + 7,
+          scale: 0.68 + rand() * 0.24,
+          rotY: rand() * Math.PI * 2,
+        })
       }
     }
   }
-  // Park trees ringing the central pond
-  for (let i = 0; i < 16 && ti < 64; i++) {
-    const a = (i / 16) * Math.PI * 2
-    const s = 0.9 + rand() * 0.5
-    obj.position.set(Math.cos(a) * 20, 0.05, Math.sin(a) * 18)
-    obj.rotation.set(0, rand() * 6, 0)
-    obj.scale.setScalar(s)
-    obj.updateMatrix()
-    streetTrunks.setMatrixAt(ti, obj.matrix)
-    streetCrowns.setMatrixAt(ti, obj.matrix)
-    ti++
+  // Lush Central Park Nanite trees ringing the reflective pond (Zelkova, Sakura & Momiji)
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2
+    const tx = Math.cos(a) * 20.5
+    const tz = Math.sin(a) * 18.2
+    // Keep Central Park Pond vista sightline at (12.5, 14.5) crystal clear!
+    if (Math.hypot(tx - 12.5, tz - 14.5) < 6.5) continue
+    treeInstances.push({
+      species: i % 4 === 0 ? 'sakura' : i % 4 === 2 ? 'momiji' : 'zelkova',
+      x: tx,
+      y: 0.04,
+      z: tz,
+      scale: 0.72 + rand() * 0.34,
+      rotY: rand() * Math.PI * 2,
+    })
   }
   posts.count = bulbs.count = li
-  streetTrunks.count = streetCrowns.count = ti
-  for (const m of [posts, bulbs, streetTrunks, streetCrowns]) {
-    m.instanceMatrix.needsUpdate = true
-  }
+  posts.instanceMatrix.needsUpdate = true
+  bulbs.instanceMatrix.needsUpdate = true
 
+  const naniteForest = createNaniteForest({
+    parent: root,
+    instances: treeInstances,
+    variants: 3,
+    seed: 6003,
+    clockNode: clock,
+    sunNode: sun,
+    daylightNode: daylight,
+    lodPixels: [115, 45, 14],
+    shadowProxyRange: 140,
+    cellSize: 34,
+  })
+  colliders.push(...naniteForest.colliders)
+
+  // 6) Audited Non-Clipping Curated Vistas & Rooftop/Boulevard-Safe Cinematic Spline
   const vistas = [
     {
       name: 'Sunray Avenue',
@@ -278,39 +310,39 @@ export function buildCityWorld(scene) {
     },
     {
       name: 'Central Park Pond',
-      pos: [16, 3.6, 20],
-      target: [-26, 34, -36],
+      pos: [7.8, 2.8, 13.8],
+      target: [-22, 16, -34],
     },
     {
       name: 'Skyline Overlook',
-      pos: [48, 56, 86],
-      target: [-18, 28, -24],
+      pos: [0, 62, 112],
+      target: [-10, 28, -24],
     },
     {
       name: 'Canyon Crosswalk',
-      pos: [-52, 3.0, 28],
-      target: [28, 32, -16],
+      pos: [-50, 3.2, 28],
+      target: [28, 30, -16],
     },
   ]
 
+  // Every cinematic waypoint travels cleanly along open boulevards (X=0, Z=±28, or above skyscrapers)
   const cinematicPath = [
-    [0, 12, 92],
-    [12, 18, 32],
-    [-16, 28, -12],
-    [-48, 42, -56],
-    [42, 54, -44],
-    [46, 32, 48],
+    [0, 14, 96],
+    [0, 14, 28],
+    [-16, 18, 28],
+    [-16, 24, -28],
+    [0, 34, -68],
+    [0, 66, 48],
   ]
   const cinematicLook = [
-    [-8, 28, -32],
-    [-22, 30, -34],
-    [16, 26, -42],
-    [10, 22, 10],
-    [-20, 24, 6],
-    [-10, 24, -18],
+    [-6, 26, -32],
+    [-20, 26, -24],
+    [12, 26, -36],
+    [10, 24, 10],
+    [-14, 26, 18],
+    [-8, 26, -18],
   ]
 
-  // World-space skyscraper canyon sunbeams visible across the entire skyline!
   const beamAnchors = [
     { x: 0, y: 26, z: -28, width: 18, length: 145, strength: 1.1 },
     { x: -16, y: 22, z: 28, width: 17, length: 135, strength: 0.95 },
@@ -320,18 +352,26 @@ export function buildCityWorld(scene) {
     { x: 0, y: 18, z: 0, width: 22, length: 130, strength: 0.9 },
   ]
 
+  function update(dt, camera) {
+    if (camera) {
+      naniteForest.update(camera, typeof innerHeight === 'number' ? innerHeight : 900)
+    }
+  }
+
   return {
     id: 'city',
     label: 'City',
     subtitle: 'Skyscraper Canyons & Central Park',
     root,
     getHeight: getCityHeight,
+    colliders,
     spawn: [0, 1.85, 76],
     spawnYaw: 0,
     vistas,
     cinematicPath,
     cinematicLook,
     beamAnchors,
-    update() {},
+    naniteForest,
+    update,
   }
 }

@@ -162,6 +162,7 @@ export function createSky(scene) {
   const nightHemiSky = new T.Color(0x284066)
   const dayHemiGround = new T.Color(0x635b49)
   const nightHemiGround = new T.Color(0x111722)
+  const indoorNightGround = new T.Color(0x2d2932)
   let indoorProfile = false
 
   // Dynamically switch shadow-map precision between wide outdoor landscapes (±185m)
@@ -216,7 +217,8 @@ export function createSky(scene) {
     sun.value.set(dirX, dirY, dirZ).normalize()
 
     keyLight.color.copy(warmth.value)
-    keyLight.intensity = lerp(a[5], b[5], k) * (indoorProfile ? 1.45 : 1)
+    // Balanced chill indoor sunlight: warm golden beams without overexposing midday floors
+    keyLight.intensity = lerp(a[5], b[5], k) * (indoorProfile ? lerp(1.18, 0.92, daylight.value) : 1)
 
     if (indoorProfile) {
       keyLight.target.position.set(0, 3.2, 0)
@@ -231,8 +233,9 @@ export function createSky(scene) {
 
     hemi.color.copy(dayHemiSky).lerp(nightHemiSky, night.value)
     if (indoorProfile) {
-      hemi.groundColor.setHex(0x9b8064).lerp(nightHemiGround, night.value)
-      hemi.intensity = lerp(0.82, 0.24, night.value)
+      // Chill warm daytime floor bounce + calm readable moonlit indigo night ambient
+      hemi.groundColor.setHex(0xa88f72).lerp(indoorNightGround, night.value)
+      hemi.intensity = lerp(0.84, 0.38, night.value)
     } else {
       hemi.groundColor.copy(dayHemiGround).lerp(nightHemiGround, night.value)
       hemi.intensity = lerp(1.02, 0.32, night.value)

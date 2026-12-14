@@ -1,23 +1,17 @@
 # Sunray Lover
 
-Real-time WebGPU + Three.js TSL volumetric **Sun Ray / God Ray** showcase featuring four distinct environments, full 24-hour time-of-day cycle, three camera modes, and three volumetric scattering modes.
+Real-time WebGPU + Three.js TSL volumetric **Sun Ray / God Ray** showcase featuring four richly textured worlds, **Nanite-style virtualized multi-LOD foliage**, **island-webgpu planar reflective water**, full 24-hour time-of-day cycle, obstacle-aware Walk exploration, and real-time indoor **Shadow-Mapped Occlusion + GTAO** lighting.
 
 ## Worlds
-- **Mountain** — Alpine valley with ridged snow peaks, glacial river reflections, 640 tiered pines, wooden overlook deck, and 4 curated vistas.
-- **Village** — Rolling hillside countryside with 22 pitched-gable cottages, arched stone bridge, hilltop bell tower, rotating windmill, and dusk/night glowing windows.
-- **City** — Golden-hour metropolis with 70+ glass & stone skyscrapers, dusk/night lit facades, central park pond, and urban canyon shafts.
-- **House (Indoor)** — Single connected 4-story walkable home featuring **Living Room**, **Bedroom**, **Bathroom**, **Attic**, and **Basement** with precision indoor shadow-map godrays through Venetian blinds, mullioned windows, skylights, arched gable rose windows, and sunken basement window wells.
+- **Mountain** — Alpine valley with stratified granite cliffs, snow peaks, planar reflective glacial river, 620 Nanite-LOD spruce/sugi/pine trees, and 4 clip-free vistas.
+- **Village (Japanese Culture)** — Traditional Kyoto/Arashiyama-inspired valley with curved-eave *kawara* *machiya* houses, glowing *shoji* windows, vermilion arched *Taiko-bashi* drum bridge, *Senbon Torii* shrine path, 3-tiered hilltop *Pagoda*, *Tōrō* stone lanterns, planar reflective river, and 590 Nanite-LOD *Sakura*, *Momiji*, *Sugi*, *Kuromatsu*, and *Bamboo* trees.
+- **City** — Normal-mapped glass & limestone skyscrapers with dusk/night illuminated facades, reflective Central Park Pond, and Nanite-LOD park & boulevard trees.
+- **House (Cozy Japanese Kominka — 5 Connected Rooms)** — Single 4-story walkable Japanese residence with **Living Room** (*Washitsu & Engawa* overlooking a reflective koi pond & Japanese maple courtyard), **Bedroom** (*Shinshitsu* tatami & futon), **Bathroom** (*Hinoki Onsen* soaking bath with reflective water & silky steam), **Attic** (*Yaneura* with arched *marumado* gable window & skylights), and **Basement** (*Chikashitsu* chill tatami & vinyl lounge). Features full furniture/wall Walk collisions, real-time **Shadow-Mapped Occlusion** room lighting, **GTAO**, and balanced chill day/night illumination.
 
-## God Ray Modes
-- **World-Wide** — Long-range shadow-volume raymarching (`GodraysNode`) + 3D world-space volumetric shafts visible even from afar and oblique angles.
-- **Wide 360°** — Shadow-volume god rays visible around the viewer.
-- **POV Only** — Physically weighted Mie forward-scattering toward the sun.
-
-## Camera & Controls
-- **Vista** (`1–5`): Curated shots per world/room + drag to look around.
-- **Cinematic**: Smooth automated flythrough / per-room architectural dolly reel.
-- **Walk**: Free first-person exploration (`WASD` / Arrows, `Shift` sprint, `Space` jump, mobile touch joystick).
-- Shortcuts: `V` camera mode · `G` god ray mode · `P` pause time · `H` hide/show UI.
+## God Ray & Camera Modes
+- **Sun Rays**: `World-Wide`, `Wide 360°`, `POV Only` + Intensity, Haze, Far Reach & Cloud Breaks controls.
+- **Camera**: `Vista` (`1–5`), `Cinematic` (anti-clipping flythrough / per-room dolly reel), `Walk` (`WASD`/Arrows, `Shift` sprint, `Space` jump, mobile touch joystick).
+- Shortcuts: `1–5` Vista/Room · `V` Camera mode · `G` God Ray mode · `P` Pause time · `H` Hide/Show UI.
 
 ## Development
 
