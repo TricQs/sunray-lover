@@ -28,19 +28,19 @@ import {
 
 // Hour, horizon, zenith, cloud highlight, sun/moon key tint, key intensity, base fog density
 const SKY_KEYS = [
-  [0, 0x162438, 0x050a18, 0x1e2c44, 0x9ec0f5, 0.08, 0.0032],
-  [4.8, 0x202d48, 0x091024, 0x2d3c5c, 0xa8c8f5, 0.09, 0.0038],
-  [5.6, 0x9e5e68, 0x1c2b56, 0xd48d7e, 0xff9a62, 0.45, 0.0044],
-  [6.2, 0xf2a062, 0x3b6091, 0xffcf9e, 0xffb16b, 1.5, 0.0048],
+  [0, 0x1e314c, 0x091326, 0x2c3f5e, 0xa8c9ff, 0.48, 0.0029],
+  [4.8, 0x263858, 0x0d1832, 0x394d72, 0xb2d1ff, 0.46, 0.0034],
+  [5.6, 0x9e5e68, 0x1c2b56, 0xd48d7e, 0xff9a62, 0.62, 0.0042],
+  [6.2, 0xf2a062, 0x3b6091, 0xffcf9e, 0xffb16b, 1.5, 0.0046],
   [7.8, 0xdde0dc, 0x3c7cb8, 0xfff4e2, 0xffe6bd, 2.5, 0.0036],
   [11.5, 0xbcdaf0, 0x2468ab, 0xffffff, 0xfff8ec, 2.95, 0.0026],
   [14.8, 0xc3dcf0, 0x2a70b0, 0xfffdf8, 0xfff4e2, 2.8, 0.0028],
   [16.6, 0xe8bc8b, 0x3f6ea0, 0xffe2bc, 0xffcf88, 2.35, 0.0039],
   [17.45, 0xf29354, 0x324d80, 0xffbc80, 0xff9f4e, 1.8, 0.0045],
-  [18.15, 0xc96254, 0x222d5b, 0xe88678, 0xff7748, 0.8, 0.0046],
-  [19.0, 0x453b61, 0x101736, 0x49456b, 0x9dbcf0, 0.16, 0.0038],
-  [20.2, 0x18273e, 0x060c1d, 0x22324d, 0x9ec0f5, 0.08, 0.0033],
-  [24, 0x162438, 0x050a18, 0x1e2c44, 0x9ec0f5, 0.08, 0.0032],
+  [18.15, 0xc96254, 0x222d5b, 0xe88678, 0xff7748, 0.92, 0.0044],
+  [19.0, 0x453e66, 0x131c3d, 0x524d78, 0xa2c3f8, 0.54, 0.0035],
+  [20.2, 0x203452, 0x0a1428, 0x2f4364, 0xa8c9ff, 0.48, 0.003],
+  [24, 0x1e314c, 0x091326, 0x2c3f5e, 0xa8c9ff, 0.48, 0.0029],
 ].map(([h, ...rest]) => [h, ...rest.map((v, i) => (i < 4 ? new T.Color(v) : v))])
 
 const smooth = T.MathUtils.smoothstep
@@ -161,10 +161,10 @@ export function createSky(scene) {
   scene.add(cloudCasterGroup)
 
   const dayHemiSky = new T.Color(0xd5ecff)
-  const nightHemiSky = new T.Color(0x284066)
+  const nightHemiSky = new T.Color(0x466ba6)
   const dayHemiGround = new T.Color(0x635b49)
-  const nightHemiGround = new T.Color(0x111722)
-  const indoorNightGround = new T.Color(0x2d2932)
+  const nightHemiGround = new T.Color(0x212f42)
+  const indoorNightGround = new T.Color(0x36313a)
   let indoorProfile = false
 
   // Smart on-demand shadow-map invalidation: avoids re-rendering the entire world's shadow map
@@ -251,10 +251,10 @@ export function createSky(scene) {
     if (indoorProfile) {
       // Chill warm daytime floor bounce + calm readable moonlit indigo night ambient
       hemi.groundColor.setHex(0xa88f72).lerp(indoorNightGround, night.value)
-      hemi.intensity = lerp(0.84, 0.38, night.value)
+      hemi.intensity = lerp(0.84, 0.46, night.value)
     } else {
       hemi.groundColor.copy(dayHemiGround).lerp(nightHemiGround, night.value)
-      hemi.intensity = lerp(1.02, 0.32, night.value)
+      hemi.intensity = lerp(1.02, 0.62, night.value)
     }
 
     fog.color.copy(skyHorizon.value)

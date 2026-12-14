@@ -11,6 +11,7 @@ import {
 import { getTextures } from '../textures.js'
 import { createNaniteForest } from '../nanite.js'
 import { createReflectiveWater } from '../water.js'
+import { createLightPool } from '../nightlights.js'
 import { boxCollider, circleCollider } from '../collision.js'
 
 const WORLD_SIZE = 420
@@ -239,6 +240,11 @@ export function buildCityWorld() {
   root.add(posts, bulbs)
 
   const treeInstances = []
+  const lampSources = [
+    // Pinned Central Park Pond warm glow so park trees & waterfront always shimmer nicely at night
+    { x: 0, y: 5.5, z: 16, intensity: 36, distance: 34, pinned: true },
+    { x: 0, y: 5.5, z: -16, intensity: 36, distance: 34, pinned: true },
+  ]
   const obj = new T.Object3D()
   let li = 0
   for (let z = -96; z <= 96; z += 18) {
@@ -253,6 +259,7 @@ export function buildCityWorld() {
         obj.updateMatrix()
         bulbs.setMatrixAt(li, obj.matrix)
         colliders.push(circleCollider(side * 9.5, z, 0.35, -1, 7))
+        lampSources.push({ x: side * 8.6, y: 5.8, z, intensity: 36, distance: 32 })
         li++
       }
       if (Math.abs(z) > 22) {
@@ -352,7 +359,17 @@ export function buildCityWorld() {
     { x: 0, y: 18, z: 0, width: 22, length: 130, strength: 0.9 },
   ]
 
+  const nightLights = createLightPool(root, {
+    sources: lampSources,
+    count: 8,
+    color: 0xffc070,
+    maxIntensity: 36,
+    distance: 32,
+    decay: 1.48,
+  })
+
   function update(dt, camera) {
+    nightLights.update(camera)
     if (camera) {
       naniteForest.update(camera, typeof innerHeight === 'number' ? innerHeight : 900)
     }

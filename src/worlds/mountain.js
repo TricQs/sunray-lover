@@ -13,6 +13,7 @@ import {
   clock,
   sun,
   daylight,
+  lamps,
   random,
   fbm2D,
   ridged2D,
@@ -20,6 +21,7 @@ import {
 import { getTextures } from '../textures.js'
 import { createNaniteForest } from '../nanite.js'
 import { createReflectiveWater } from '../water.js'
+import { createLightPool } from '../nightlights.js'
 import { boxCollider, circleCollider } from '../collision.js'
 
 const WORLD_SIZE = 440
@@ -238,6 +240,41 @@ export function buildMountainWorld() {
   root.add(rail)
   colliders.push(boxCollider(deckX, deckZ - 2.5, 6.8, 0.4, deckY, deckY + 2))
 
+  // Warm Wooden Alpine Trail Lanterns on Overlook Deck & River Trailhead (glow warmly at night!)
+  const lanternGlowMat = new T.MeshStandardNodeMaterial({ roughness: 0.35 })
+  lanternGlowMat.colorNode = color(0xfff0d4)
+  lanternGlowMat.emissiveNode = color(0xffaa4c).mul(lamps.mul(3.4).add(0.22))
+  const lanternCapMat = new T.MeshStandardNodeMaterial({ color: 0x26292e, roughness: 0.5 })
+  const mtnLampSources = []
+  const deckLanternCoords = [
+    [deckX - 3.1, deckY + 1.15, deckZ - 2.45, true],
+    [deckX + 3.1, deckY + 1.15, deckZ - 2.45, true],
+    [14, Math.max(WATER_Y + 0.5, getMountainHeight(14, 15)) + 1.4, 15, false],
+    [-23, getMountainHeight(-23, 24) + 1.4, 24, false],
+  ]
+  for (const [lx, ly, lz, pinned] of deckLanternCoords) {
+    if (!pinned) {
+      const post = new T.Mesh(new T.CylinderGeometry(0.08, 0.1, 1.5, 6), woodMat)
+      post.position.set(lx, ly - 0.72, lz)
+      post.castShadow = true
+      root.add(post)
+    }
+    const glass = new T.Mesh(new T.BoxGeometry(0.24, 0.3, 0.24), lanternGlowMat)
+    glass.position.set(lx, ly + 0.18, lz)
+    const cap = new T.Mesh(new T.ConeGeometry(0.26, 0.18, 4).rotateY(Math.PI / 4), lanternCapMat)
+    cap.position.set(lx, ly + 0.4, lz)
+    root.add(glass, cap)
+    mtnLampSources.push({ x: lx, y: ly + 0.35, z: lz, intensity: 22, distance: 26, pinned })
+  }
+  const nightLights = createLightPool(root, {
+    sources: mtnLampSources,
+    count: 4,
+    color: 0xffb45c,
+    maxIntensity: 22,
+    distance: 26,
+    decay: 1.52,
+  })
+
   // 6) Audited Non-Clipping Curated Vistas & Safe High-Clearance Cinematic Spline
   const vistas = [
     {
@@ -291,6 +328,7 @@ export function buildMountainWorld() {
   ]
 
   function update(dt, camera) {
+    nightLights.update(camera)
     if (camera) {
       naniteForest.update(camera, typeof innerHeight === 'number' ? innerHeight : 900)
     }

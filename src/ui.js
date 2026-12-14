@@ -125,42 +125,53 @@ export function createUI({
     </aside>
 
     <aside id="helpPanel" hidden aria-label="Controls">
-      <strong>Controls & Shortcuts</strong>
-      <span><kbd>Drag</kbd> Look / pan camera</span>
-      <span><kbd>W A S D</kbd> Walk (in Walk mode)</span>
-      <span><kbd>Shift / Space</kbd> Sprint / Jump</span>
-      <span><kbd>1 – 5</kbd> Switch Vista / Room angle</span>
-      <span><kbd>V</kbd> Cycle Vista / Cinematic / Walk</span>
-      <span><kbd>G</kbd> Cycle God Ray mode</span>
-      <span><kbd>P</kbd> Pause / resume time</span>
-      <span><kbd>H</kbd> Hide / show UI</span>
+      <header>
+        <strong>Controls</strong>
+        <a class="help-credit" href="https://www.youtube.com/@tricq69" target="_blank" rel="noopener noreferrer">By TricQ ↗</a>
+      </header>
+      <div class="help-grid">
+        <span><kbd>Drag</kbd> Look / pan camera</span>
+        <span><kbd>W A S D</kbd> Walk (Walk mode)</span>
+        <span><kbd>Shift / Space</kbd> Sprint / Jump</span>
+        <span><kbd>1 – 5</kbd> Switch Vista / Room</span>
+        <span><kbd>V</kbd> Vista / Cinematic / Walk</span>
+        <span><kbd>G</kbd> Cycle God Ray mode</span>
+        <span><kbd>P</kbd> Pause / resume time</span>
+        <span><kbd>H</kbd> Hide / show UI</span>
+      </div>
     </aside>
 
     <nav aria-label="Director dock">
       <div class="seg" role="group" aria-label="Camera mode">
         <button data-cammode="vista" aria-pressed="true">Vista</button>
-        <button data-cammode="cinematic" aria-pressed="false">Cinematic</button>
+        <button data-cammode="cinematic" aria-pressed="false">Cine</button>
         <button data-cammode="walk" aria-pressed="false">Walk</button>
       </div>
-      <button id="timeBtn" aria-expanded="false" aria-controls="timePanel">
+      <span class="dock-sep" aria-hidden="true"></span>
+      <button id="timeBtn" class="dock-pill" aria-expanded="false" aria-controls="timePanel">
         <span id="sunGlyph" aria-hidden="true">☀</span>
         <b id="clockText">17:13</b>
         <span id="speedBadge" class="badge">1×</span>
       </button>
-      <button id="rayBtn" aria-expanded="false" aria-controls="rayPanel">
-        <span>Sun Rays</span>
+      <span class="dock-sep" aria-hidden="true"></span>
+      <button id="rayBtn" class="dock-pill" aria-expanded="false" aria-controls="rayPanel">
+        <span class="ray-icon" aria-hidden="true">✦</span>
+        <span class="ray-prefix">Rays</span>
         <b id="rayModeLabel">World-Wide</b>
       </button>
     </nav>`
   document.body.append(dock)
 
-  // 4) Mobile Walk Touch Joystick (visible only in Walk mode on touch screens)
+  // 4) Mobile Walk Touch Controls (visible only in Walk mode on touch screens)
   const touchPad = document.createElement('div')
   touchPad.className = 'touch-pad'
   touchPad.hidden = true
   touchPad.innerHTML = `
     <div id="walkJoy" class="joystick"><div class="joy-ring"><div id="walkKnob" class="joy-knob"></div></div></div>
-    <button id="sprintBtn" class="sprint-btn">Sprint</button>`
+    <div class="touch-actions">
+      <button id="jumpBtn" class="touch-act-btn">Jump</button>
+      <button id="sprintBtn" class="touch-act-btn sprint-btn">Sprint</button>
+    </div>`
   document.body.append(touchPad)
 
   const q = (id) =>
@@ -344,13 +355,14 @@ export function createUI({
   q('hideUiBtn').onclick = () => setUiHidden(true)
   showUiBtn.onclick = () => setUiHidden(false)
 
-  // Touch joystick for Walk mode
+  // Touch joystick + Jump & Sprint for Walk mode
   const joyEl = q('walkJoy')
   const knobEl = q('walkKnob')
   const sprintBtn = q('sprintBtn')
+  const jumpBtn = q('jumpBtn')
   let joyId = null
   let joyOrigin = { x: 0, y: 0 }
-  const JOY_R = 40
+  const JOY_R = 38
   joyEl.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     e.stopPropagation()
@@ -382,6 +394,18 @@ export function createUI({
   }
   joyEl.addEventListener('pointerup', stopJoy)
   joyEl.addEventListener('pointercancel', stopJoy)
+  jumpBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    jumpBtn.classList.add('active')
+    cameraCtrl.setTouchMove({ jump: true })
+  })
+  const stopJump = () => {
+    jumpBtn.classList.remove('active')
+    cameraCtrl.setTouchMove({ jump: false })
+  }
+  jumpBtn.addEventListener('pointerup', stopJump)
+  jumpBtn.addEventListener('pointercancel', stopJump)
   sprintBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     e.stopPropagation()

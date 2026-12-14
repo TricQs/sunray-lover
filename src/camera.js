@@ -30,7 +30,7 @@ export function createCameraController(camera, domElement) {
   let grounded = true
 
   const keys = new Set()
-  const touchMove = { x: 0, y: 0, sprint: false }
+  const touchMove = { x: 0, y: 0, sprint: false, jump: false }
   let dragging = false
   let dragPointerId = null
   let lastX = 0
@@ -196,6 +196,7 @@ export function createCameraController(camera, domElement) {
     if ('x' in patch) touchMove.x = T.MathUtils.clamp(patch.x, -1, 1)
     if ('y' in patch) touchMove.y = T.MathUtils.clamp(patch.y, -1, 1)
     if ('sprint' in patch) touchMove.sprint = Boolean(patch.sprint)
+    if ('jump' in patch) touchMove.jump = Boolean(patch.jump)
   }
 
   const tmpLook = new T.Vector3()
@@ -340,9 +341,10 @@ export function createCameraController(camera, domElement) {
     const groundY =
       Math.max(minG, world.getHeight(walkPos.x, walkPos.z, walkPos.y - eyeH)) +
       eyeH
-    if (keys.has('Space') && grounded) {
+    if ((keys.has('Space') || touchMove.jump) && grounded) {
       walkVy = world.isIndoor ? 4.8 : 6.8
       grounded = false
+      touchMove.jump = false
     }
     if (!grounded) {
       walkVy -= 18 * dt

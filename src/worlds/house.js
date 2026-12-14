@@ -24,6 +24,7 @@ import {
 import { getTextures } from '../textures.js'
 import { createNaniteForest } from '../nanite.js'
 import { createReflectiveWater } from '../water.js'
+import { createLightPool } from '../nightlights.js'
 import { boxCollider, circleCollider } from '../collision.js'
 
 const BASEMENT_Y = -3.4
@@ -831,8 +832,8 @@ export function buildHouseWorld() {
     spot.shadow.normalBias = 0.035
     root.add(spot, spot.target)
 
-    // Short-range soft ceiling/ambient fill inside the room (strictly confined so it never bleeds through walls)
-    const fill = new T.PointLight(0xffd7a3, dayFill, 6.8, 1.9)
+    // Short-range soft ceiling/ambient fill inside the room (illuminates walls & corners gently at night)
+    const fill = new T.PointLight(0xffd7a3, dayFill, 10.5, 1.65)
     fill.position.set(x, y - 0.15, z)
     root.add(fill)
 
@@ -1233,6 +1234,31 @@ export function buildHouseWorld() {
     glitterStrength: 1.0,
     resolutionScale: 0.24,
     opacity: 0.92,
+    lanternPoints: [
+      [-6.8, -13.5, 10],
+      [3.6, -13.5, 10],
+    ],
+  })
+
+  // Two carved Japanese Garden Stone Toro Lanterns beside the koi pond so the courtyard glows softly at night!
+  const gardenLampSources = []
+  for (const [gx, gz] of [[-6.8, -13.5], [3.6, -13.5], [13.5, -2.5]]) {
+    const post = new T.Mesh(new T.CylinderGeometry(0.14, 0.2, 1.25, 6), concreteMat)
+    post.position.set(gx, 0.38, gz)
+    const firebox = new T.Mesh(new T.BoxGeometry(0.32, 0.34, 0.32), washiGlowMat)
+    firebox.position.set(gx, 1.18, gz)
+    const cap = new T.Mesh(new T.ConeGeometry(0.56, 0.4, 6), concreteMat)
+    cap.position.set(gx, 1.52, gz)
+    root.add(post, firebox, cap)
+    gardenLampSources.push({ x: gx, y: 1.4, z: gz, intensity: 20, distance: 20, pinned: true })
+  }
+  const gardenLights = createLightPool(root, {
+    sources: gardenLampSources,
+    count: 3,
+    color: 0xffba6a,
+    maxIntensity: 20,
+    distance: 20,
+    decay: 1.55,
   })
 
   // Nanite-Style Multi-LOD Japanese Garden Courtyard Trees (Sakura, Momiji, Kuromatsu & Bamboo!)
@@ -1486,6 +1512,12 @@ export function buildHouseWorld() {
     const lv = lamps.value
     const camX = camera ? camera.position.x : -5
     const camY = camera ? camera.position.y : 1.7
+    // Courtyard Toro garden lights shine outside the windows on Ground & Upper floors
+    if (camY > -0.6 && camY < 6.8) {
+      gardenLights.update(camera)
+    } else {
+      for (const gl of gardenLights.lights) gl.visible = false
+    }
     // Only render water planar reflector in the room that actually sees it (0 reflectors in Attic/Basement!)
     const inBathroom = camX > 1.8 && camY > -0.6 && camY < 3.4
     bathWater.mesh.visible = inBathroom
@@ -1501,7 +1533,7 @@ export function buildHouseWorld() {
           rl.baked = true
         }
         rl.spot.intensity = T.MathUtils.lerp(rl.daySpot, rl.nightSpot, lv)
-        rl.fill.intensity = T.MathUtils.lerp(rl.dayFill, rl.nightFill, lv)
+        rl.fill.intensity = T.MathUtils.lerp(rl.dayFill, rl.nightFill * 1.65, lv)
       }
     }
 

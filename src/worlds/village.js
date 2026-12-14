@@ -21,6 +21,7 @@ import {
 import { getTextures } from '../textures.js'
 import { createNaniteForest } from '../nanite.js'
 import { createReflectiveWater } from '../water.js'
+import { createLightPool } from '../nightlights.js'
 import { boxCollider, circleCollider } from '../collision.js'
 
 const WORLD_SIZE = 380
@@ -600,16 +601,30 @@ export function buildVillageWorld() {
     [-2, -59],
     [10, -59],
   ]
+  const toroSources = [
+    // Pinned hero lights on Taiko-bashi Bridge & Hilltop Pagoda so they always glow across the valley!
+    { x: bridgeX, y: WATER_Y + 4.4, z: bridgeZ, intensity: 30, distance: 30, pinned: true },
+    { x: pagX, y: pagY + 4.8, z: pagZ + 5.8, intensity: 34, distance: 34, pinned: true },
+  ]
   for (const [lx, lz] of toroCoords) {
     const ly = getVillageHeight(lx, lz)
     const toro = buildStoneLantern(graniteMat, lanternGlowMat, 1.0)
     toro.position.set(lx, ly - 0.1, lz)
     root.add(toro)
     colliders.push(circleCollider(lx, lz, 0.55, ly - 1, ly + 3))
+    toroSources.push({ x: lx, y: ly + 2.15, z: lz, intensity: 22, distance: 26 })
     if (Math.abs(lz - riverCenterZ(lx)) < 16) {
       lanternPoints.push([lx, lz, 11])
     }
   }
+  const nightLights = createLightPool(root, {
+    sources: toroSources,
+    count: 7,
+    color: 0xffb35a,
+    maxIntensity: 24,
+    distance: 28,
+    decay: 1.5,
+  })
 
   // 8) Island-WebGPU Style Reflective Japanese Koi River (planar reflector + ripples + lantern shimmer!)
   createReflectiveWater(root, {
@@ -795,6 +810,7 @@ export function buildVillageWorld() {
   ]
 
   function update(dt, camera) {
+    nightLights.update(camera)
     if (camera) {
       naniteForest.update(camera, typeof innerHeight === 'number' ? innerHeight : 900)
     }
