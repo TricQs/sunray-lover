@@ -683,10 +683,26 @@ export function createUI({
   syncFxUi()
   paintClock()
 
+  function setActiveWorldUi(id) {
+    const w = worlds.find((item) => item.id === id)
+    if (w && w.instance) currentWorld = w.instance
+    topLeft
+      .querySelectorAll('[data-world]')
+      .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.world === id)))
+    if (currentWorld) renderVistas(currentWorld)
+    syncCameraUi()
+  }
+
+  function setBenchmarkStage(label) {
+    q('benchWorldTag').textContent = label
+  }
+
   return {
     paintClock,
     syncCameraUi,
+    setActiveWorldUi,
     setBenchmarkRunning,
+    setBenchmarkStage,
     updateBenchmarkHud,
     showBenchmarkResult,
     setFps(text) {
