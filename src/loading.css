@@ -1,0 +1,90 @@
+@font-face {
+  font-family: Anton;
+  src: url('../anton-latin-400-normal.woff2');
+}
+#loader {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  background: radial-gradient(ellipse at center, #321b10, #0b0908 70%);
+  color: #fff6e9;
+  font: 600 10px system-ui;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  transition: opacity 0.55s;
+}
+#loader.done {
+  opacity: 0;
+  pointer-events: none;
+}
+#loader svg {
+  color: #ff6937;
+  animation: floatMark 2.5s ease-in-out infinite alternate;
+}
+@keyframes floatMark {
+  to {
+    transform: translateY(-7px) rotate(9deg);
+  }
+}
+#loader strong {
+  font:
+    400 min(13vw, 13vh, 110px)/1.15 Anton,
+    sans-serif;
+  letter-spacing: -0.035em;
+  margin: 26px 0 36px;
+}
+#loader .signature {
+  margin-top: 12px;
+  color: #e8c2ad;
+}
+#loader .meter {
+  width: min(70vw, 340px);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font: 12px monospace;
+  letter-spacing: 0;
+}
+#loader progress {
+  appearance: none;
+  flex: 1;
+  height: 4px;
+  border: 0;
+  background: #ffffff30;
+}
+#loader progress::-webkit-progress-bar {
+  background: transparent;
+}
+#loader progress::-webkit-progress-value {
+  background: #ff6937;
+  transition: width 0.25s;
+}
+#loader progress::-moz-progress-bar {
+  background: #ff6937;
+}
+#loader span {
+  width: 4ch;
+}
+#loader .stage {
+  margin: 22px;
+  color: #decec5;
+  text-align: center;
+}
+#loader button {
+  border: none;
+  border-radius: 30px;
+  background: #ff6937;
+  color: #120a05;
+  padding: 12px 26px;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  #loader,
+  #loader svg {
+    transition: none;
+    animation: none;
+  }
+}

@@ -1,3 +1,4 @@
+import { stage, firstFrame } from './loading.js'
 import * as T from 'three/webgpu'
 import {
   clock,
@@ -24,7 +25,9 @@ const camera = new T.PerspectiveCamera(56, innerWidth / innerHeight, 0.25, 900)
 
 const renderer = new T.WebGPURenderer({ antialias: false })
 renderer.shadowMap.enabled = true
+await stage(20, 'Starting graphics')
 await renderer.init()
+await stage(38, 'Preparing sky and light')
 document.body.append(renderer.domElement)
 
 let renderScale = innerWidth * devicePixelRatio >= 1440 ? 0.84 : 1.0
@@ -99,6 +102,7 @@ if (params.has('rain')) {
   rainState.enabled = on
   rainAmount.value = on ? 1 : 0
 }
+await stage(55, 'Building materials')
 selectWorld(params.get('world') || 'mountain')
 if (params.has('vista')) {
   cameraCtrl.setVista(Number(params.get('vista')))
@@ -166,13 +170,7 @@ const ui = createUI({
   onStopBenchmark: stopBenchmark,
 })
 
-// Fade out splash loader
-const loader = document.querySelector('#loader')
-if (loader) {
-  loader.classList.add('done')
-  setTimeout(() => loader.remove(), 500)
-}
-
+await stage(85, 'Rendering first light')
 let last = performance.now()
 let fpsStamp = last
 let benchHudStamp = last
@@ -205,6 +203,7 @@ renderer.setAnimationLoop(() => {
   worldBeams.update()
   ui.paintClock()
   post.render()
+  firstFrame()
 
   if (benchmark.isRunning()) {
     benchmark.sample(rawDt)
@@ -229,6 +228,7 @@ renderer.setAnimationLoop(() => {
       )
       if (Math.abs(nextScale - renderScale) > 0.005) {
         renderScale = nextScale
+        post.setRenderScale(renderScale)
         perfWindows = 0
         resize()
       }

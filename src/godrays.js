@@ -339,6 +339,10 @@ export function createPostPipeline(renderer, scene, camera, keyLight) {
   return {
     render,
     setMode,
+    setRenderScale(scale) {
+      // Preserve the full march on faster devices and during normal-quality playback.
+      volume.raymarchSteps.value = scale < 0.78 ? 16 : 24
+    },
     setIndoor,
     getMode: () => activeMode,
   }

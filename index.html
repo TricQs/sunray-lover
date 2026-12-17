@@ -14,7 +14,10 @@
         margin: 0;
         background: #0d151d;
         color: #eef4f6;
-        font: 13px system-ui, -apple-system, sans-serif;
+        font:
+          13px system-ui,
+          -apple-system,
+          sans-serif;
         overflow: hidden;
         touch-action: none;
         overscroll-behavior: none;
@@ -25,26 +28,35 @@
         display: block;
         touch-action: none;
       }
-      #loader {
-        position: fixed;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        background: radial-gradient(circle at 50% 42%, #1d2d3d, #0b1219 72%);
-        color: #f4e6cf;
-        font: 500 14px system-ui;
-        letter-spacing: 0.04em;
-        z-index: 99;
-        transition: opacity 0.45s ease;
-      }
-      #loader.done {
-        opacity: 0;
-        pointer-events: none;
-      }
     </style>
+    <link rel="stylesheet" href="./src/loading.css" />
   </head>
   <body>
-    <div id="loader">Initializing Sunray Lover (WebGPU)…</div>
-    <script type="module" src="/src/main.js"></script>
+    <div id="loader" role="status">
+      <svg
+        viewBox="0 0 80 48"
+        width="72"
+        height="44"
+        fill="none"
+        aria-hidden="true"
+      >
+        <g stroke="currentColor" stroke-width="2" transform="rotate(-24 40 24)">
+          <ellipse cx="40" cy="24" rx="37" ry="13" />
+          <ellipse cx="40" cy="24" rx="26" ry="17" />
+        </g>
+        <path
+          fill="currentColor"
+          d="M40 3Q41 23 59 24Q41 25 40 45Q39 25 21 24Q39 23 40 3"
+        />
+      </svg>
+      <div class="signature">TRICQ &nbsp; / &nbsp; SPACES</div>
+      <strong>Sunray Lover</strong>
+      <div class="meter">
+        <progress max="100" value="0"></progress><span>0%</span>
+      </div>
+      <div class="stage">Opening space</div>
+      <button hidden onclick="location.reload()">Try again</button>
+    </div>
+    <script type="module" src="./src/start.js"></script>
   </body>
 </html>

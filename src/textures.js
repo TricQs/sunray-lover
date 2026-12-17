@@ -32,15 +32,20 @@ function makeNormalFromCanvas(canvas, repeat = [1, 1], strength = 2.0) {
   out.width = out.height = s
   const octx = out.getContext('2d')
   const img = octx.createImageData(s, s)
-  const lum = (x, y) => {
-    const idx = (((y + s) % s) * s + ((x + s) % s)) * 4
-    return (src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114) / 255
+  // Cache luminance once per texel. Wrap the neighbours across tile seams.
+  const luminance = new Float32Array(s * s)
+  for (let i = 0; i < luminance.length; i++) {
+    const k = i * 4
+    luminance[i] = (src[k] * 0.299 + src[k + 1] * 0.587 + src[k + 2] * 0.114) / 255
   }
   for (let y = 0; y < s; y++) {
+    const above = ((y + s - 1) % s) * s
+    const below = ((y + 1) % s) * s
     for (let x = 0; x < s; x++) {
-      const dx = (lum(x + 1, y) - lum(x - 1, y)) * strength
-      const dy = (lum(x, y + 1) - lum(x, y - 1)) * strength
-      const inv = 1 / Math.hypot(dx, dy, 1)
+      const row = y * s
+      const dx = (luminance[row + (x + 1) % s] - luminance[row + (x + s - 1) % s]) * strength
+      const dy = (luminance[below + x] - luminance[above + x]) * strength
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1)
       const i = (y * s + x) * 4
       img.data[i] = ((-dx * inv) * 0.5 + 0.5) * 255
       img.data[i + 1] = ((-dy * inv) * 0.5 + 0.5) * 255
@@ -599,6 +604,16 @@ export function getTextures() {
         ctx.lineTo(sx + (rand() - 0.5) * 90, sy + (rand() - 0.5) * 35)
         ctx.stroke()
       }
+      // Mineral flecks affect both colour and relief, baked once at the existing resolution.
+      const pixels = ctx.getImageData(0, 0, s, s)
+      const data = pixels.data
+      for (let k = 0; k < data.length; k += 4) {
+        const grain = (rand() - 0.5) * 13 + (rand() > 0.98 ? 22 : 0)
+        data[k] += grain
+        data[k + 1] += grain
+        data[k + 2] += grain
+      }
+      ctx.putImageData(pixels, 0, 0)
     },
     { repeat: [6, 6], normalStrength: 3.0 },
   ))
